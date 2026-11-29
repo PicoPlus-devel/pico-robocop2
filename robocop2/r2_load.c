@@ -1,0 +1,304 @@
+/*
+ * Loading a set: the ROM files into their regions, then the parts the
+ * machine runs from, after MAME's dataeast/cninja.cpp (license BSD-3-Clause,
+ * Bryan McPhail): its ROM layouts and charlayout / tilelayout.
+ *
+ *   - The 68000's program: a byte from each of two files in turn
+ *     (ROM_LOAD16_BYTE), made 16-bit words in the host's byte order.
+ *   - The 8x8 tiles (charlayout) and the 16x16 tiles and sprites
+ *     (tilelayout): four bit planes, two in each half of the region, the
+ *     two of a half in the two bytes of a 16-bit word: pen bit 3 in the odd
+ *     bytes of the second half, 2 in its even bytes, 1 in the odd bytes of
+ *     the first half, 0 in its even bytes; the leftmost pixel in bit 7. An
+ *     8x8 tile is 16 bytes of a half (a word per row); a 16x16 tile 64: the
+ *     right 8 pixels of its 16 rows, then the left 8.
+ *   - The 8x8 tiles' region is itself loaded a byte from each of two files.
+ *   - The 16x16 tiles' files are loaded with ROM_CONTINUE: a file's second
+ *     half goes elsewhere in the region. They are loaded whole, one after
+ *     the other, and read through a map of their halves.
+ * The core keeps a row of 8 pixels as 32 bits, 4 bits a pixel, the leftmost
+ * in the low nibble: an 8x8 tile is 8 such words, a 16x16 tile 16 rows of
+ * two (left, right).
+ *
+ * The parts take 7.4 MB, of the 8 MB of PSRAM: the regions are loaded and
+ * converted one at a time, the largest first, each region freed before the
+ * next is loaded.
+ */
+#include "r2_internal.h"
+
+#include <stdlib.h>
+
+#define MAX_BLOCKS 16
+
+typedef struct
+{
+    const r2_set_info_t *s;
+    uint8_t *region[R2_R_COUNT];
+    uint32_t size[R2_R_COUNT];
+    /* the region whose files are staged one after the other (ROM_CONTINUE):
+     * the next free offset */
+    int staged;
+    uint32_t stage_next;
+    /* the region's halves of files: logical block -> where it was loaded */
+    uint8_t map[MAX_BLOCKS];
+    uint32_t block;
+    int failed;
+} load_ctx_t;
+
+static uint8_t *dest(void *arg, int i)
+{
+    load_ctx_t *c = (load_ctx_t *)arg;
+    const r2_romfile_t *f = &c->s->files[i];
+    uint8_t *r = c->region[f->region];
+    if (!r)
+        return NULL;
+    if (f->cont)
+    {
+        /* whole, at the next free place; its halves mapped to where MAME
+         * puts them */
+        const uint32_t half = f->size / 2;
+        if (f->region != c->staged || !c->block || half != c->block || c->stage_next + f->size > c->size[f->region] ||
+            f->offset / half >= MAX_BLOCKS || f->cont / half >= MAX_BLOCKS)
+        {
+            c->failed = 1;
+            return NULL;
+        }
+        const uint32_t at = c->stage_next;
+        c->stage_next += f->size;
+        c->map[f->offset / half] = (uint8_t)(at / half);
+        c->map[f->cont / half] = (uint8_t)(at / half + 1);
+        return r + at;
+    }
+    if (f->offset + f->size > c->size[f->region])
+    {
+        c->failed = 1; /* a table error: the file does not fit the region */
+        return NULL;
+    }
+    return r + f->offset;
+}
+
+/* even and odd bytes, n of each, into n words */
+static void join_words(uint16_t *out, const uint8_t *even, const uint8_t *odd, uint32_t n)
+{
+    for (uint32_t k = 0; k < n; k++)
+        out[k] = (uint16_t)((even[k] << 8) | odd[k]);
+}
+
+/* 8 pixels of four planes (p3 the pen's bit 3), the leftmost in bit 7 of
+ * each, to a word of nibbles, the leftmost in the low one */
+static uint32_t row8(uint8_t p3, uint8_t p2, uint8_t p1, uint8_t p0)
+{
+    uint32_t w = 0;
+    for (int x = 0; x < 8; x++)
+    {
+        const int b = 7 - x;
+        const uint32_t pen = (uint32_t)(((p3 >> b) & 1) << 3 | ((p2 >> b) & 1) << 2 | ((p1 >> b) & 1) << 1 |
+                                        ((p0 >> b) & 1));
+        w |= pen << (4 * x);
+    }
+    return w;
+}
+
+/* charlayout from the two lanes of the region (even, odd bytes): char t,
+ * row y is the word t * 8 + y of a half */
+static void convert_chars(const uint8_t *even, const uint8_t *odd, uint32_t lane_size, uint32_t *out)
+{
+    const uint32_t h = lane_size / 2, n = h / 8;
+    for (uint32_t t = 0; t < n; t++)
+        for (int y = 0; y < 8; y++)
+        {
+            const uint32_t o = t * 8 + (uint32_t)y;
+            *out++ = row8(odd[h + o], even[h + o], odd[o], even[o]);
+        }
+}
+
+typedef struct
+{
+    const uint8_t *raw;
+    const uint8_t *map; /* NULL: as loaded */
+    uint32_t block;
+} reader_t;
+
+static inline uint8_t rb(const reader_t *r, uint32_t k)
+{
+    if (!r->map)
+        return r->raw[k];
+    return r->raw[(uint32_t)r->map[k / r->block] * r->block + k % r->block];
+}
+
+/* tilelayout: tile t is 64 bytes of each half; row y's right 8 pixels at
+ * 2y, its left 8 at 32 + 2y */
+static void convert_tiles16(const reader_t *r, uint32_t size, uint32_t *out)
+{
+    const uint32_t h = size / 2, n = h / 64;
+    for (uint32_t t = 0; t < n; t++)
+        for (int y = 0; y < 16; y++)
+        {
+            const uint32_t l = t * 64 + 32 + 2 * (uint32_t)y, rr = t * 64 + 2 * (uint32_t)y;
+            *out++ = row8(rb(r, h + l + 1), rb(r, h + l), rb(r, l + 1), rb(r, l));
+            *out++ = row8(rb(r, h + rr + 1), rb(r, h + rr), rb(r, rr + 1), rb(r, rr));
+        }
+}
+
+/* the wanted files of these regions */
+static r2_files_t files_of(const r2_set_info_t *s, r2_files_t want, uint32_t regions)
+{
+    r2_files_t m = 0;
+    for (int i = 0; i < s->nfiles; i++)
+        if ((want >> i & 1) && (regions >> s->files[i].region & 1))
+            m |= (r2_files_t)1 << i;
+    return m;
+}
+
+r2_files_t r2_load(r2_set_id_t set, int v, const r2_io_t *io, const char *dir, void *(*alloc)(uint32_t),
+                   void (*free_fn)(void *), const uint8_t **parts, uint32_t *part_sizes)
+{
+    const r2_set_info_t *s = &r2_sets[set];
+    load_ctx_t c;
+    uint8_t *out[R2_P_COUNT];
+    uint32_t out_size[R2_P_COUNT];
+    uint8_t *raw = NULL, *raw2 = NULL;
+    for (int p = 0; p < R2_P_COUNT; p++)
+    {
+        out[p] = NULL;
+        parts[p] = NULL;
+        part_sizes[p] = 0;
+    }
+    const uint32_t main_half = s->region_size[R2_R_MAIN_EVEN];
+    out_size[R2_P_MAIN] = 2 * main_half;
+    out_size[R2_P_SOUND] = s->region_size[R2_R_SOUND];
+    out_size[R2_P_CHARS] = s->region_size[R2_R_CHARS_EVEN] + s->region_size[R2_R_CHARS_ODD];
+    out_size[R2_P_TILES1] = s->region_size[R2_R_TILES1];
+    out_size[R2_P_TILES2] = s->region_size[R2_R_TILES2];
+    out_size[R2_P_SPRITES] = s->region_size[R2_R_SPRITES];
+    out_size[R2_P_OKI1] = s->region_size[R2_R_OKI1];
+    out_size[R2_P_OKI2] = s->region_size[R2_R_OKI2];
+
+    const r2_files_t want = r2_variant_files(set, v);
+    r2_files_t got = 0;
+
+/* one region's files into region (or two, for the lanes), loaded */
+#define LOAD(regions)                                                                                                \
+    do                                                                                                               \
+    {                                                                                                                \
+        const r2_files_t w = files_of(s, want, (regions));                                                           \
+        const r2_files_t g = r2_load_files(set, w, io, dir, dest, &c);                                               \
+        got |= g;                                                                                                    \
+        if (c.failed)                                                                                                \
+            goto fail;                                                                                               \
+        if (g != w)                                                                                                  \
+            goto out;                                                                                                \
+    } while (0)
+
+#define CTX_RESET()                                                                                                  \
+    do                                                                                                               \
+    {                                                                                                                \
+        memset(&c, 0, sizeof(c));                                                                                    \
+        c.s = s;                                                                                                     \
+        c.staged = -1;                                                                                               \
+        for (int r = 0; r < R2_R_COUNT; r++)                                                                         \
+            c.size[r] = s->region_size[r];                                                                           \
+    } while (0)
+
+    /* the 16x16 tiles and sprites, the largest first: loaded, converted, the
+     * load freed */
+    static const struct
+    {
+        uint8_t region, part, staged;
+    } gfx[] = {
+        {R2_R_SPRITES, R2_P_SPRITES, 0},
+        {R2_R_TILES2, R2_P_TILES2, 1},
+        {R2_R_TILES1, R2_P_TILES1, 1},
+    };
+    for (unsigned k = 0; k < sizeof(gfx) / sizeof(gfx[0]); k++)
+    {
+        const int r = gfx[k].region, p = gfx[k].part;
+        out[p] = (uint8_t *)alloc(out_size[p]);
+        raw = (uint8_t *)alloc(s->region_size[r]);
+        if (!out[p] || !raw)
+            goto fail;
+        memset(raw, 0, s->region_size[r]);
+        CTX_RESET();
+        c.region[r] = raw;
+        if (gfx[k].staged)
+        {
+            c.staged = r;
+            c.block = 0x40000; /* the halves of RoboCop 2's 512 KB tile files */
+            for (int b = 0; b < MAX_BLOCKS; b++)
+                c.map[b] = (uint8_t)b;
+        }
+        LOAD(1u << r);
+        reader_t rd = {raw, gfx[k].staged ? c.map : NULL, c.block};
+        convert_tiles16(&rd, s->region_size[r], (uint32_t *)out[p]);
+        free_fn(raw);
+        raw = NULL;
+    }
+
+    /* the 8x8 tiles, from their two lanes */
+    out[R2_P_CHARS] = (uint8_t *)alloc(out_size[R2_P_CHARS]);
+    raw = (uint8_t *)alloc(s->region_size[R2_R_CHARS_EVEN]);
+    raw2 = (uint8_t *)alloc(s->region_size[R2_R_CHARS_ODD]);
+    if (!out[R2_P_CHARS] || !raw || !raw2)
+        goto fail;
+    CTX_RESET();
+    c.region[R2_R_CHARS_EVEN] = raw;
+    c.region[R2_R_CHARS_ODD] = raw2;
+    LOAD((1u << R2_R_CHARS_EVEN) | (1u << R2_R_CHARS_ODD));
+    convert_chars(raw, raw2, s->region_size[R2_R_CHARS_EVEN], (uint32_t *)out[R2_P_CHARS]);
+    free_fn(raw2);
+    raw2 = NULL;
+    free_fn(raw);
+    raw = NULL;
+
+    /* the program: the even bytes in the upper half of the part, joined
+     * downwards in place with the odd bytes */
+    out[R2_P_MAIN] = (uint8_t *)alloc(out_size[R2_P_MAIN]);
+    raw = (uint8_t *)alloc(s->region_size[R2_R_MAIN_ODD]);
+    if (!out[R2_P_MAIN] || !raw)
+        goto fail;
+    memset(out[R2_P_MAIN], 0, out_size[R2_P_MAIN]);
+    memset(raw, 0, s->region_size[R2_R_MAIN_ODD]);
+    CTX_RESET();
+    c.region[R2_R_MAIN_EVEN] = out[R2_P_MAIN] + main_half;
+    c.region[R2_R_MAIN_ODD] = raw;
+    LOAD((1u << R2_R_MAIN_EVEN) | (1u << R2_R_MAIN_ODD));
+    join_words((uint16_t *)out[R2_P_MAIN], out[R2_P_MAIN] + main_half, raw, main_half);
+    free_fn(raw);
+    raw = NULL;
+
+    /* the sound program and the samples, as they are */
+    static const struct
+    {
+        uint8_t region, part;
+    } plain[] = {{R2_R_SOUND, R2_P_SOUND}, {R2_R_OKI1, R2_P_OKI1}, {R2_R_OKI2, R2_P_OKI2}};
+    for (unsigned k = 0; k < sizeof(plain) / sizeof(plain[0]); k++)
+    {
+        const int p = plain[k].part;
+        out[p] = (uint8_t *)alloc(out_size[p]);
+        if (!out[p])
+            goto fail;
+        memset(out[p], 0, out_size[p]);
+        CTX_RESET();
+        c.region[plain[k].region] = out[p];
+        LOAD(1u << plain[k].region);
+    }
+
+    for (int p = 0; p < R2_P_COUNT; p++)
+    {
+        parts[p] = out[p];
+        part_sizes[p] = out_size[p];
+    }
+    return got;
+
+fail:
+    got = 0;
+out:
+    if (raw)
+        free_fn(raw);
+    if (raw2)
+        free_fn(raw2);
+    for (int p = 0; p < R2_P_COUNT; p++)
+        if (out[p])
+            free_fn(out[p]);
+    return got;
+}

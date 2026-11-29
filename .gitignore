@@ -1,0 +1,49 @@
+# Build trees (bld.sh recreates build/ on every run)
+**/build*/
+CMakeFiles/
+CMakeCache.txt
+compile_commands.json
+
+# Release outputs (buildAll.sh, bld.sh -b)
+releases/
+releases_bl/
+*.uf2
+*.elf
+*.elf.map
+*.dis
+*.bin
+*.hex
+
+# RoboCop 2's ROM data. Copyright Data East - it must never be committed, in
+# any form.
+/roms/
+*.zip
+gp[0-9-]*.*
+gq-*
+go-*
+mah-*
+robo0*
+
+# Host harness (hosttest/) binaries and outputs
+hosttest/r2_host
+hosttest/obj/
+hosttest/out*/
+hosttest/**/*.ppm
+hosttest/**/*.png
+hosttest/**/*.wav
+hosttest/**/*.log
+
+# Python
+__pycache__/
+*.pyc
+
+# Recordings of the board dropped into the tree for analysis
+*.mp4
+
+# Editors and OS cruft
+.vscode/
+.idea/
+*~
+*.swp
+.DS_Store
+*Zone.Identifier

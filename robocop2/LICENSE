@@ -1,0 +1,120 @@
+The emulated board in this directory is built from these sources:
+
+  r2.c, r2.h, r2_bus.h, r2_internal.h, r2_port.h
+      After MAME's src/mame/dataeast/cninja.cpp (robocop2_map, the robocop2
+      machine config; license BSD-3-Clause, copyright-holders Bryan McPhail),
+      deco_irq.cpp (license BSD-3-Clause, copyright-holders Dirk Best) and
+      src/devices/video/bufsprite.h (license BSD-3-Clause, copyright-holders
+      Aaron Giles): the 68000's memory map, the raster and vblank interrupts,
+      the video registers changed in the middle of a frame and the buffered
+      sprites. Written for this project, from pico-robocop's core; GNU General
+      Public License v3.0 (see ../LICENSE).
+
+  r2_deco146.c
+      After MAME's src/mame/dataeast/deco146.cpp (license BSD-3-Clause,
+      copyright-holders David Haywood, Charles MacDonald) and cninja.cpp: the
+      DECO 146 that holds the inputs, the DIP switches, the sound latch and
+      the protection. Written for this project; GNU General Public License
+      v3.0.
+
+  r2_deco146_table.h
+      The DECO 146's read table, generated from the port table of MAME's
+      deco146.cpp (license as above) by ../tools/mkdeco146.py.
+
+  r2_video.c
+      After MAME's src/mame/dataeast/cninja_v.cpp, deco16ic.cpp (license
+      BSD-3-Clause, copyright-holders Bryan McPhail) and
+      src/mame/shared/decospr.cpp (license BSD-3-Clause, copyright-holders
+      Bryan McPhail, David Haywood): the four playfields of the two DECO 55s
+      with their row scroll, the combined 8bpp layer, the DECO 52 sprites,
+      their priorities and the palette. Written for this project; GNU
+      General Public License v3.0.
+
+  r2_sound.c
+      The sound board after MAME's cninja.cpp (sound_map,
+      sound_bankswitch_w; license BSD-3-Clause, copyright-holders Bryan
+      McPhail): the HuC6280's map, the sound latch, the bank of the second
+      OKI6295 and the mix. Written for this project, from pico-robocop's
+      rc_sound.c and pico-system16's s16_sound.c; GNU General Public License
+      v3.0.
+
+  r2_load.c, r2_sets.c
+      After MAME's cninja.cpp (license BSD-3-Clause, copyright-holders Bryan
+      McPhail): the ROM layouts, the graphics decoding and the ROM sets.
+      Written for this project; GNU General Public License v3.0.
+
+  r2_input.c, r2_input.h
+      The controllers, from pico-robocop's rc_input.c (from pico-system16's
+      and pico-salamander's, after pico-1943's c1943_input.c); GNU General
+      Public License v3.0.
+
+  romload.c
+      The ROM set loader of pico-robocop (from pico-system16, pico-tmnt,
+      pico-rastan, pico-contra, pico-ddragon, pico-salamander, pico-1943,
+      pico-galagino and pico-mooncresta); GNU General Public License v3.0.
+
+  h6280.c, h6280.h
+      MAME's Hudson HuC6280 core (src/devices/cpu/h6280/h6280.cpp, license
+      BSD-3-Clause, copyright-holders Bryan McPhail) in plain C, from
+      pico-robocop, with its detector of the program's waiting loops
+      (loop_check, h6280_burn_turns), which here also takes a branch to
+      itself, and the opcodes split in two: those RoboCop 2's sound program
+      runs (execute_op, in SRAM on the board) and the others
+      (execute_op_cold).
+
+  ym2151.c, ym2151.h
+      MAME's src/devices/sound/ym2151.cpp as of MAME 0.229 (license
+      GPL-2.0-or-later, copyright-holders Jarek Burczynski, Ernesto Corvi) in
+      plain C, from pico-system16 (from pico-contra, pico-ddragon and
+      pico-salamander). Changed here: the sine and attenuation tables are the
+      YM2203's (ym2203.c), which MAME computes the same.
+
+  ym2203.c, ym2203.h
+      MAME's src/devices/sound/fm.cpp as of MAME 0.229 (license
+      GPL-2.0-or-later, copyright-holders Jarek Burczynski, Tatsuyuki Satoh),
+      its YM2203 path only, in plain C; from pico-robocop (from pico-1943).
+      Changed here: its sine and attenuation tables are shared with the
+      YM2151.
+
+  ym_ssg.c, ym_ssg.h
+      The SSG of ymfm (ymfm_ssg.cpp, BSD 3-Clause License, copyright Aaron
+      Giles; the notice is in ym_ssg.h) in plain C; from pico-1943.
+
+  oki6295.c, oki6295.h
+      MAME's src/devices/sound/okim6295.cpp and okiadpcm.cpp (license
+      BSD-3-Clause, copyright-holders Mirko Buffoni, Aaron Giles) in plain C,
+      from pico-ddragon.
+
+  musashi/
+      Musashi, the 68000 core by Karl Stenerud (MIT licence, see the notice
+      at the top of musashi/m68kcpu.c), as pico-robocop carries it (from
+      pico-system16, pico-tmnt, pico-rastan and pico-salamander): the jump
+      table built at run time replaced by tables made ahead of time
+      (musashi/r2_m68k_dispatch.h, by ../tools/m68k_dispatch.py), the bus
+      error state, the FPU and the MMU left out, pico-system16's polling loop
+      detector (r2_m68k_spin_check in m68kcpu.c) and a skip of the program's
+      counting waiting loops (count_loop_skip).
+
+The BSD-3-Clause licence of the MAME sources:
+
+  Redistribution and use in source and binary forms, with or without
+  modification, are permitted provided that the following conditions are met:
+  1. Redistributions of source code must retain the above copyright notice,
+     this list of conditions and the following disclaimer.
+  2. Redistributions in binary form must reproduce the above copyright notice,
+     this list of conditions and the following disclaimer in the documentation
+     and/or other materials provided with the distribution.
+  3. Neither the name of the copyright holder nor the names of its
+     contributors may be used to endorse or promote products derived from this
+     software without specific prior written permission.
+  THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS"
+  AND ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE
+  IMPLIED WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE
+  ARE DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT HOLDER OR CONTRIBUTORS BE
+  LIABLE FOR ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR
+  CONSEQUENTIAL DAMAGES (INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF
+  SUBSTITUTE GOODS OR SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS
+  INTERRUPTION) HOWEVER CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN
+  CONTRACT, STRICT LIABILITY, OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE)
+  ARISING IN ANY WAY OUT OF THE USE OF THIS SOFTWARE, EVEN IF ADVISED OF THE
+  POSSIBILITY OF SUCH DAMAGE.

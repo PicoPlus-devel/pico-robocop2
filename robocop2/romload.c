@@ -5,8 +5,13 @@
  *
  * Finds a set's files in a directory, inside zips (merged, split or non-merged
  * MAME sets, clone subfolders included) or as loose files. Files are
- * identified by size and CRC32 only, so their names and their place in a zip
- * do not matter. That is what makes MAME's merged robocop.zip work: the
+ * identified by size and CRC32, so their names and their place in a zip do
+ * not matter. One exception: a probe takes a loose file by its name and size,
+ * without reading it (updateAll installs the sets unzipped, under MAME's
+ * names, and reading every file for its CRC takes seconds on a slow card);
+ * its CRC is checked when it is loaded. A loose file whose name the set does
+ * not have, or has for two files of different CRCs, is still identified by
+ * its CRC. That is what makes MAME's merged robocop.zip work: the
  * clones' program ROMs sit in subfolders there.
  *
  * Masks are 64 bits (the sets have more files than 32 with the variants). The
@@ -37,6 +42,7 @@ typedef struct
     r2_files_t want; /* the files asked for */
     dest_fn dest;       /* NULL: probe */
     void *arg;
+    fs_locs_t *locs;  /* a probe that notes where each file is (r2_locate) */
 } job_t;
 
 #define BIT(i) ((r2_files_t)1 << (i))
@@ -247,6 +253,8 @@ static r2_files_t load_zip(const job_t *j, const r2_io_t *io, const char *path, 
         if (!j->dest)
         {
             found |= BIT(idx); /* probe: the directory's CRC is enough */
+            if (j->locs)
+                fs_locs_note(j->locs, idx, path, 0, (uint8_t)method, lfh_ofs, comp_size);
             continue;
         }
         uint8_t *dst = j->dest(j->arg, idx);
@@ -258,9 +266,35 @@ static r2_files_t load_zip(const job_t *j, const r2_io_t *io, const char *path, 
     return found;
 }
 
+/* the flash store's note of a loose file */
+static void note_loose(const job_t *j, int idx, const char *path, uint32_t size)
+{
+    fs_locs_note(j->locs, idx, path, 1, 0, 0, size);
+}
+
 /* ---------------------------------------------------------------------------
  * Loose files
  * ------------------------------------------------------------------------ */
+
+/* A probe's look at a loose file: the index of the still-missing wanted file
+ * with its name (any case) and size, or -1, also when the set has the name and
+ * size for two files of different CRCs, wanted or not (then the CRC decides:
+ * the file may be another version's). */
+static int wanted_by_name(const job_t *j, r2_files_t found, const char *name, uint32_t size)
+{
+    int idx = -1, same = -1;
+    for (int i = 0; i < j->s->nfiles; i++)
+    {
+        if (j->s->files[i].size != size || !equals_ci(name, j->s->files[i].name))
+            continue;
+        if (same >= 0 && j->s->files[same].crc != j->s->files[i].crc)
+            return -1;
+        same = i;
+        if (idx < 0 && (j->want & BIT(i)) && !(found & BIT(i)))
+            idx = i;
+    }
+    return idx;
+}
 
 static r2_files_t load_loose(const job_t *j, const r2_io_t *io, const char *path, uint32_t size,
                                 r2_files_t found)
@@ -276,6 +310,8 @@ static r2_files_t load_loose(const job_t *j, const r2_io_t *io, const char *path
         if (idx >= 0 && !j->dest)
         {
             found |= BIT(idx);
+            if (j->locs)
+                note_loose(j, idx, path, size);
         }
         else if (idx >= 0)
         {
@@ -302,6 +338,7 @@ typedef struct
     char name[MAX_NAME];
     uint32_t size;
     uint8_t is_zip;
+    uint8_t taken; /* a loose file the probe took by its name */
 } candidate_t;
 
 typedef struct
@@ -323,6 +360,7 @@ static void scan_cb(void *arg, const char *name, uint32_t size, int is_dir)
     strcpy(c->name, name);
     c->size = size;
     c->is_zip = (uint8_t)is_zip;
+    c->taken = 0;
 }
 
 static void join(char *out, size_t n, const char *dir, const char *name)
@@ -372,19 +410,36 @@ static r2_files_t scan_dir(const job_t *j, const r2_io_t *io, const char *dir, r
     }
 
     char path[MAX_NAME * 2 + 64];
-    /* pass 0: the set's own zips, pass 1: other zips, pass 2: loose files */
-    for (int pass = 0; pass < 3 && (found & j->want) != j->want; pass++)
+    /* pass 0: the set's own zips, pass 1: other zips, pass 2: loose files
+     * (a probe: by their names), pass 3 (a probe): the loose files not taken
+     * by name, by their CRCs */
+    for (int pass = 0; pass < 4 && (found & j->want) != j->want; pass++)
     {
+        if (pass == 3 && j->dest)
+            break; /* loading: pass 2 read them all */
         for (int i = 0; i < sc.count && (found & j->want) != j->want; i++)
         {
             candidate_t *c = &sc.list[i];
             const int own = c->is_zip && is_set_zip(j->s, c->name);
-            if ((pass == 0 && !own) || (pass == 1 && (!c->is_zip || own)) || (pass == 2 && c->is_zip))
+            if ((pass == 0 && !own) || (pass == 1 && (!c->is_zip || own)) || (pass >= 2 && (c->is_zip || c->taken)))
                 continue;
             join(path, sizeof(path), dir, c->name);
             if (!path[0])
                 continue;
-            found = c->is_zip ? load_zip(j, io, path, found) : load_loose(j, io, path, c->size, found);
+            if (c->is_zip)
+                found = load_zip(j, io, path, found);
+            else if (pass == 2 && !j->dest)
+            {
+                const int idx = wanted_by_name(j, found, c->name, c->size);
+                if (idx < 0)
+                    continue;
+                found |= BIT(idx);
+                c->taken = 1;
+                if (j->locs)
+                    fs_locs_note(j->locs, idx, path, 1, 0, 0, c->size);
+            }
+            else
+                found = load_loose(j, io, path, c->size, found);
         }
     }
 
@@ -427,13 +482,20 @@ static r2_files_t run(const job_t *j, const r2_io_t *io, const char *dir)
 r2_files_t r2_probe(r2_set_id_t set, const r2_io_t *io, const char *dir)
 {
     const r2_set_info_t *s = &r2_sets[set];
-    job_t j = {s, (s->nfiles >= 64) ? ~(r2_files_t)0 : (BIT(s->nfiles) - 1), NULL, NULL};
+    job_t j = {s, (s->nfiles >= 64) ? ~(r2_files_t)0 : (BIT(s->nfiles) - 1), NULL, NULL, NULL};
     return run(&j, io, dir);
 }
 
 r2_files_t r2_load_files(r2_set_id_t set, r2_files_t want, const r2_io_t *io, const char *dir,
                                uint8_t *(*dest)(void *arg, int i), void *arg)
 {
-    job_t j = {&r2_sets[set], want, dest, arg};
+    job_t j = {&r2_sets[set], want, dest, arg, NULL};
+    return run(&j, io, dir);
+}
+
+r2_files_t r2_locate(r2_set_id_t set, r2_files_t want, const r2_io_t *io, const char *dir, fs_locs_t *locs)
+{
+    fs_locs_clear(locs);
+    job_t j = {&r2_sets[set], want, NULL, NULL, locs};
     return run(&j, io, dir);
 }

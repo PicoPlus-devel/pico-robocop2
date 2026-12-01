@@ -38,6 +38,8 @@
 
 #include <stdint.h>
 
+#include "flashstore_core.h"
+
 #ifdef __cplusplus
 extern "C" {
 #endif
@@ -231,6 +233,34 @@ typedef enum
  * complete only when the variant's files are all in it. */
 r2_files_t r2_load(r2_set_id_t set, int v, const r2_io_t *io, const char *dir, void *(*alloc)(uint32_t),
                    void (*free_fn)(void *), const uint8_t **parts, uint32_t *part_sizes);
+
+/* --- The flash store (boards without PSRAM; pico_shared's flashstore_core.h)
+ * Finds the files in `want` as r2_probe does and notes in locs where each is,
+ * so that the store can stream them again without a scan of the folders.
+ * Returns the mask of the wanted files found. */
+r2_files_t r2_locate(r2_set_id_t set, r2_files_t want, const r2_io_t *io, const char *dir, fs_locs_t *locs);
+
+/* Each part's size in the flash store for the variant (0: none there). */
+void r2_part_sizes(r2_set_id_t set, int v, uint32_t *sizes);
+
+/* A window of a part, ofs..ofs+size-1, built in buf from the files
+ * r2_locate found (rd reads them): the same bytes as r2_load makes.
+ * Returns 1 when done. */
+int r2_load_window(r2_set_id_t set, int v, const fs_reader_t *rd, const fs_locs_t *locs, fs_stream_t *st,
+                   const uint8_t *extra, int part, uint32_t ofs, uint32_t size, uint8_t *buf);
+
+/* The store's description of a version (r2_flash.c): its parts, and how to
+ * build them, from dir through io. ctx must stay while s is used. */
+typedef struct
+{
+    r2_set_id_t set;
+    int variant;
+    const r2_io_t *io;
+    const char *dir;
+    fs_reader_t rd;
+} r2_flash_ctx_t;
+void r2_flash_set(fs_set_t *s, r2_flash_ctx_t *ctx, r2_set_id_t set, int v, const r2_io_t *io,
+                  const char *dir);
 
 /* --- Life cycle ------------------------------------------------------------ */
 

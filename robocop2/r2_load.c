@@ -23,6 +23,12 @@
  * The parts take 7.4 MB, of the 8 MB of PSRAM: the regions are loaded and
  * converted one at a time, the largest first, each region freed before the
  * next is loaded.
+ *
+ * The flash store (r2_load_window) makes the same parts a window at a time,
+ * from the files' slices: a file loaded with ROM_CONTINUE is two runs (its
+ * halves); each 16x16 tile takes its 64 bytes of each half of the region, and
+ * each 8x8 tile its 8 bytes of each half of each lane, into its own place in
+ * the window, and is converted there.
  */
 #include "r2_internal.h"
 
@@ -140,6 +146,34 @@ static void convert_tiles16(const reader_t *r, uint32_t size, uint32_t *out)
         }
 }
 
+/* a 16x16 tile converted in place: p holds its 64 bytes of each half of the
+ * region (as convert_tiles16 reads them), then its 32 words */
+static void tile16_in_place(uint8_t *p)
+{
+    uint8_t t[128];
+    memcpy(t, p, sizeof(t));
+    const uint8_t *lo = t, *hi = t + 64;
+    uint32_t *out = (uint32_t *)p;
+    for (int y = 0; y < 16; y++)
+    {
+        const int l = 32 + 2 * y, rr = 2 * y;
+        *out++ = row8(hi[l + 1], hi[l], lo[l + 1], lo[l]);
+        *out++ = row8(hi[rr + 1], hi[rr], lo[rr + 1], lo[rr]);
+    }
+}
+
+/* an 8x8 tile converted in place: p holds its 8 bytes of each half of the
+ * even lane, then of the odd lane (as convert_chars reads them), then its 8
+ * words */
+static void char_in_place(uint8_t *p)
+{
+    uint8_t t[32];
+    memcpy(t, p, sizeof(t));
+    uint32_t *out = (uint32_t *)p;
+    for (int y = 0; y < 8; y++)
+        out[y] = row8(t[24 + y], t[8 + y], t[16 + y], t[y]);
+}
+
 /* the wanted files of these regions */
 static r2_files_t files_of(const r2_set_info_t *s, r2_files_t want, uint32_t regions)
 {
@@ -148,6 +182,20 @@ static r2_files_t files_of(const r2_set_info_t *s, r2_files_t want, uint32_t reg
         if ((want >> i & 1) && (regions >> s->files[i].region & 1))
             m |= (r2_files_t)1 << i;
     return m;
+}
+
+void r2_part_sizes(r2_set_id_t set, int v, uint32_t *sizes)
+{
+    (void)v;
+    const r2_set_info_t *s = &r2_sets[set];
+    sizes[R2_P_MAIN] = 2 * s->region_size[R2_R_MAIN_EVEN];
+    sizes[R2_P_SOUND] = s->region_size[R2_R_SOUND];
+    sizes[R2_P_CHARS] = s->region_size[R2_R_CHARS_EVEN] + s->region_size[R2_R_CHARS_ODD];
+    sizes[R2_P_TILES1] = s->region_size[R2_R_TILES1];
+    sizes[R2_P_TILES2] = s->region_size[R2_R_TILES2];
+    sizes[R2_P_SPRITES] = s->region_size[R2_R_SPRITES];
+    sizes[R2_P_OKI1] = s->region_size[R2_R_OKI1];
+    sizes[R2_P_OKI2] = s->region_size[R2_R_OKI2];
 }
 
 r2_files_t r2_load(r2_set_id_t set, int v, const r2_io_t *io, const char *dir, void *(*alloc)(uint32_t),
@@ -165,14 +213,7 @@ r2_files_t r2_load(r2_set_id_t set, int v, const r2_io_t *io, const char *dir, v
         part_sizes[p] = 0;
     }
     const uint32_t main_half = s->region_size[R2_R_MAIN_EVEN];
-    out_size[R2_P_MAIN] = 2 * main_half;
-    out_size[R2_P_SOUND] = s->region_size[R2_R_SOUND];
-    out_size[R2_P_CHARS] = s->region_size[R2_R_CHARS_EVEN] + s->region_size[R2_R_CHARS_ODD];
-    out_size[R2_P_TILES1] = s->region_size[R2_R_TILES1];
-    out_size[R2_P_TILES2] = s->region_size[R2_R_TILES2];
-    out_size[R2_P_SPRITES] = s->region_size[R2_R_SPRITES];
-    out_size[R2_P_OKI1] = s->region_size[R2_R_OKI1];
-    out_size[R2_P_OKI2] = s->region_size[R2_R_OKI2];
+    r2_part_sizes(set, v, out_size);
 
     const r2_files_t want = r2_variant_files(set, v);
     r2_files_t got = 0;
@@ -301,4 +342,111 @@ out:
         if (out[p])
             free_fn(out[p]);
     return got;
+}
+
+/* --- The flash store: a window of a part --------------------------------- */
+
+typedef struct
+{
+    const r2_set_info_t *s;
+    r2_files_t want;
+} files_ctx_t;
+
+/* file i's runs: whole at its offset, or (ROM_CONTINUE) its halves at offset
+ * and cont */
+static int file_runs(void *ctx, int i, uint32_t *size, uint32_t *crc, fs_run_t *runs)
+{
+    const files_ctx_t *c = (const files_ctx_t *)ctx;
+    if (!(c->want >> i & 1))
+        return 0;
+    const r2_romfile_t *f = &c->s->files[i];
+    *size = f->size;
+    *crc = f->crc;
+    if (!f->cont)
+    {
+        runs[0] = (fs_run_t){f->region, 0, f->size, f->offset};
+        return 1;
+    }
+    const uint32_t half = f->size / 2;
+    runs[0] = (fs_run_t){f->region, 0, half, f->offset};
+    runs[1] = (fs_run_t){f->region, half, f->size, f->cont};
+    return 2;
+}
+
+int r2_load_window(r2_set_id_t set, int v, const fs_reader_t *rd, const fs_locs_t *locs, fs_stream_t *st,
+                   const uint8_t *extra, int part, uint32_t ofs, uint32_t size, uint8_t *buf)
+{
+    (void)extra;
+    const r2_set_info_t *s = &r2_sets[set];
+    uint32_t sizes[R2_P_COUNT];
+    r2_part_sizes(set, v, sizes);
+    if (part < 0 || part >= R2_P_COUNT || !size || ofs + size > sizes[part])
+        return 0;
+    fs_window_t w;
+    memset(&w, 0, sizeof(w));
+    int tiles = 0, chars = 0;
+    memset(buf, 0, size);
+    switch (part)
+    {
+    case R2_P_MAIN: /* words in the host's order: the even byte high */
+        if ((ofs | size) & 1)
+            return 0;
+        w.want[0] = (fs_want_t){R2_R_MAIN_EVEN, ofs / 2, (ofs + size) / 2, buf + 1, 2, 0};
+        w.want[1] = (fs_want_t){R2_R_MAIN_ODD, ofs / 2, (ofs + size) / 2, buf, 2, 0};
+        w.nwant = 2;
+        break;
+    case R2_P_SOUND:
+    case R2_P_OKI1:
+    case R2_P_OKI2:
+    {
+        const int r = part == R2_P_SOUND ? R2_R_SOUND : part == R2_P_OKI1 ? R2_R_OKI1 : R2_R_OKI2;
+        w.want[0] = (fs_want_t){r, ofs, ofs + size, buf, 1, 0};
+        w.nwant = 1;
+        break;
+    }
+    case R2_P_CHARS:
+    {
+        /* char t: 8 bytes at t * 8 of each half of each lane; 32 in the part */
+        if ((ofs | size) & 31)
+            return 0;
+        const uint32_t h = s->region_size[R2_R_CHARS_EVEN] / 2, a = ofs / 4, b = (ofs + size) / 4;
+        w.want[0] = (fs_want_t){R2_R_CHARS_EVEN, a, b, buf, 32, 8};
+        w.want[1] = (fs_want_t){R2_R_CHARS_EVEN, h + a, h + b, buf + 8, 32, 8};
+        w.want[2] = (fs_want_t){R2_R_CHARS_ODD, a, b, buf + 16, 32, 8};
+        w.want[3] = (fs_want_t){R2_R_CHARS_ODD, h + a, h + b, buf + 24, 32, 8};
+        w.nwant = 4;
+        chars = 1;
+        break;
+    }
+    case R2_P_TILES1:
+    case R2_P_TILES2:
+    case R2_P_SPRITES:
+    {
+        /* tile t: 64 bytes at t * 64 of each half of the region; 128 in the part */
+        if ((ofs | size) & 127)
+            return 0;
+        const int r = part == R2_P_TILES1 ? R2_R_TILES1 : part == R2_P_TILES2 ? R2_R_TILES2 : R2_R_SPRITES;
+        const uint32_t h = s->region_size[r] / 2, a = ofs / 2, b = (ofs + size) / 2;
+        w.want[0] = (fs_want_t){r, a, b, buf, 128, 64};
+        w.want[1] = (fs_want_t){r, h + a, h + b, buf + 64, 128, 64};
+        w.nwant = 2;
+        tiles = 1;
+        break;
+    }
+    default:
+        return 0;
+    }
+    files_ctx_t c = {s, r2_variant_files(set, v)};
+    w.file = file_runs;
+    w.ctx = &c;
+    w.nfiles = s->nfiles;
+    if (!fs_window_fill(&w, rd, locs, st))
+        return 0;
+    if (tiles)
+        for (uint32_t k = 0; k < size; k += 128)
+            tile16_in_place(buf + k);
+    else if (chars)
+        for (uint32_t k = 0; k < size; k += 32)
+            char_in_place(buf + k);
+    return 1;
 }

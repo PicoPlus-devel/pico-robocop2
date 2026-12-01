@@ -9,7 +9,7 @@ An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards wi
 [See the readme for the supported boards, the game data and the controls](https://github.com/PicoPlus-devel/pico-robocop2#readme)
 
 > [!IMPORTANT]
-> An **RP2350** board with HSTX video output **and 8 MB of PSRAM** is required: the Adafruit Fruit Jam, a Pimoroni Pico Plus 2, the Murmulator M2, the Adafruit Feather RP2350 with HSTX port and PSRAM, the Olimex RP2040-PICO-PC with a Pico Plus 2, the Pico Computer 3 or the PCB for the Waveshare RP2350-PiZero. The original RP2040 (Pico 1) and boards without PSRAM, such as the Raspberry Pi Pico 2, are not supported.
+> An **RP2350** board with HSTX video output **and 8 MB of PSRAM, or 16 MB of flash**, is required: the Adafruit Fruit Jam, a Pimoroni Pico Plus 2, the Murmulator M2, the Adafruit Feather RP2350 with HSTX port and PSRAM, the Olimex RP2040-PICO-PC with a Pico Plus 2, the Pico Computer 3 or the PCB for the Waveshare RP2350-PiZero. Without PSRAM, a board with 16 MB of flash, such as the RP2350-PiZero, runs the game from flash. The original RP2040 (Pico 1) and boards with less flash and no PSRAM, such as the Raspberry Pi Pico 2, are not supported.
 
 # Changelog
 
@@ -19,6 +19,7 @@ An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards wi
 - Two players, each with a controller. The buttons are laid out by position: left shoots left, right shoots right, bottom and top jump.
 - In the heaviest scenes every other picture is drawn, so the game and its sound keep their full speed.
 - The DIP switches can be changed in the settings menu. Saving a change restarts the game.
+- Boards without PSRAM run the game from flash when they have 16 MB of it, such as the RP2350-PiZero. The first time the game starts, its data is copied into the board's flash, with a progress screen, and the board restarts into the game. Later starts take a fraction of a second. See [Boards without PSRAM](https://github.com/PicoPlus-devel/pico-robocop2#boards-without-psram) in the readme.
 - The game also runs from [pico-bootLoader](https://github.com/PicoPlus-devel/pico-bootLoader), including its attract mode.
 
 ## Downloads by configuration

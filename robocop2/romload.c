@@ -37,6 +37,7 @@ typedef struct
     r2_files_t want; /* the files asked for */
     dest_fn dest;       /* NULL: probe */
     void *arg;
+    fs_locs_t *locs;  /* a probe that notes where each file is (r2_locate) */
 } job_t;
 
 #define BIT(i) ((r2_files_t)1 << (i))
@@ -247,6 +248,8 @@ static r2_files_t load_zip(const job_t *j, const r2_io_t *io, const char *path, 
         if (!j->dest)
         {
             found |= BIT(idx); /* probe: the directory's CRC is enough */
+            if (j->locs)
+                fs_locs_note(j->locs, idx, path, 0, (uint8_t)method, lfh_ofs, comp_size);
             continue;
         }
         uint8_t *dst = j->dest(j->arg, idx);
@@ -256,6 +259,12 @@ static r2_files_t load_zip(const job_t *j, const r2_io_t *io, const char *path, 
 
     io->close(io->ctx, fh);
     return found;
+}
+
+/* the flash store's note of a loose file */
+static void note_loose(const job_t *j, int idx, const char *path, uint32_t size)
+{
+    fs_locs_note(j->locs, idx, path, 1, 0, 0, size);
 }
 
 /* ---------------------------------------------------------------------------
@@ -276,6 +285,8 @@ static r2_files_t load_loose(const job_t *j, const r2_io_t *io, const char *path
         if (idx >= 0 && !j->dest)
         {
             found |= BIT(idx);
+            if (j->locs)
+                note_loose(j, idx, path, size);
         }
         else if (idx >= 0)
         {
@@ -427,13 +438,20 @@ static r2_files_t run(const job_t *j, const r2_io_t *io, const char *dir)
 r2_files_t r2_probe(r2_set_id_t set, const r2_io_t *io, const char *dir)
 {
     const r2_set_info_t *s = &r2_sets[set];
-    job_t j = {s, (s->nfiles >= 64) ? ~(r2_files_t)0 : (BIT(s->nfiles) - 1), NULL, NULL};
+    job_t j = {s, (s->nfiles >= 64) ? ~(r2_files_t)0 : (BIT(s->nfiles) - 1), NULL, NULL, NULL};
     return run(&j, io, dir);
 }
 
 r2_files_t r2_load_files(r2_set_id_t set, r2_files_t want, const r2_io_t *io, const char *dir,
                                uint8_t *(*dest)(void *arg, int i), void *arg)
 {
-    job_t j = {&r2_sets[set], want, dest, arg};
+    job_t j = {&r2_sets[set], want, dest, arg, NULL};
+    return run(&j, io, dir);
+}
+
+r2_files_t r2_locate(r2_set_id_t set, r2_files_t want, const r2_io_t *io, const char *dir, fs_locs_t *locs)
+{
+    fs_locs_clear(locs);
+    job_t j = {&r2_sets[set], want, NULL, NULL, locs};
     return run(&j, io, dir);
 }

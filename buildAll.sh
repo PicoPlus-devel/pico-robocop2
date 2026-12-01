@@ -4,7 +4,7 @@
 # Builds picoRoboCop2 for every supported hardware configuration, in Release.
 # Binaries are copied to the releases folder.
 #
-# RP2350 with HSTX video output only (the board runs at 384 MHz; the games need PSRAM): configurations
+# RP2350 with HSTX video output only (the board runs at 384 MHz; without PSRAM, 16 MB of flash): configurations
 # 2, 8, 13, 14, 15, 17 and 18, as pico-outrun.
 # ====================================================================================
 cd `dirname $0` || exit 1

@@ -24,7 +24,7 @@ OPT=${OPT:--O1 -g -fsanitize=address -fno-omit-frame-pointer}
 COMMON=(
   $OPT -Wall -Wextra -Wno-unused-parameter -Wno-sign-compare
   -D_DEFAULT_SOURCE -DR2_M68K_PROFILE=1 ${DEFS:-}
-  -I robocop2 -I robocop2/musashi -I third_party/miniz
+  -I robocop2 -I robocop2/musashi -I third_party/miniz -I pico_shared
   -DMINIZ_NO_STDIO -DMINIZ_NO_TIME -DMINIZ_NO_ARCHIVE_APIS -DMINIZ_NO_DEFLATE_APIS
   -DMINIZ_NO_ZLIB_APIS -DMINIZ_NO_ZLIB_COMPATIBLE_NAMES
 )
@@ -41,6 +41,8 @@ C_SRC=(
   robocop2/r2_sound.c
   robocop2/r2_input.c
   robocop2/romload.c
+  robocop2/r2_flash.c
+  pico_shared/flashstore_core.c
   robocop2/h6280.c
   robocop2/ym2203.c
   robocop2/ym_ssg.c

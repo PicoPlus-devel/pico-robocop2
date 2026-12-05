@@ -685,6 +685,7 @@ static void drawProbeRow(int set, const char *status, uint16_t fg)
 static void probeSets()
 {
     char dir[48];
+    navailable = 0;
     flashRoomKB = FlashStore::room() / 1024;
     drawProbeScreen();
     bool anyTooLarge = false;
@@ -714,6 +715,7 @@ static void probeSets()
         if (available[s] >= 0)
         {
             tooLarge[s] = false;
+            navailable++;
             printf("%-17s %s (%s)%s\n", r2_sets[s].title, r2_sets[s].variant_set[available[s]],
                    r2_sets[s].variant_name[available[s]], available[s] == stored ? ", in flash" : "");
             drawProbeRow(s, available[s] == stored ? "in flash" : "found", SCR_OK);

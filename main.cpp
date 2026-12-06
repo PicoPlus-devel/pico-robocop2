@@ -74,6 +74,15 @@ FRENS_ATTRACT_DIRS("/roms/arcade/ROBOCOP2");
 // The picture is drawn in bands of DRAW_BAND rows (see presentFrame()), in
 // the middle of the canvas.
 #define DRAW_BAND 16
+
+#if FRENS_LCD
+// HDMI reads a row just after it has been drawn; the SPI LCD (FRENS_LCD) reads
+// the framebuffer at any moment, a column at a time. A band drawn straight into
+// the framebuffer, layer by layer, would show half drawn there (little blocks
+// without the layers in front), so on the LCD a band is drawn here and copied
+// into the framebuffer in whole rows.
+static uint16_t __attribute__((aligned(4))) bandBuf[DRAW_BAND * R2_W];
+#endif
 #define PIC_X ((SCREENWIDTH - R2_W) / 2)
 #define PIC_Y ((SCREENHEIGHT - R2_H) / 2)
 
@@ -177,7 +186,7 @@ static r2_pads_t pads;
         [MOPT_FONT_COLOR] = 0,                                                            \
         [MOPT_FONT_BACK_COLOR] = 0,                                                       \
         [MOPT_FRUITJAM_VUMETER] = ENABLE_VU_METER,                                        \
-        [MOPT_FRUITJAM_VOLUME_CONTROL] = (HW_CONFIG == 8),                                \
+        [MOPT_FRUITJAM_VOLUME_CONTROL] = (HW_CONFIG == 8 || HW_CONFIG == 19),             \
         [MOPT_DMG_PALETTE] = 0,            /* Game Boy */                                 \
         [MOPT_BORDER_MODE] = 0,            /* Game Boy */                                 \
         [MOPT_RAPID_FIRE_ON_A] = 1,        /* A: shoot right */                           \
@@ -1715,9 +1724,11 @@ static void drawFps()
 {
     char s[3] = {(char)('0' + (fps / 10) % 10), (char)('0' + fps % 10), 0};
     screenText(0, 0, s, rgb(255, 255, 255), rgb(0, 0, 0));
+#if FRENS_HDMI // the LCD (FRENS_LCD) has no resyncs
     const int n = get_video_output_resync_count();
     char r[3] = {'R', (char)(n < 10 ? '0' + n : '+'), 0};
     screenText(0, 1, r, rgb(255, 255, 255), rgb(0, 0, 0));
+#endif
 }
 
 static void __noinline __not_in_flash_func(presentFrame)()
@@ -1771,7 +1782,13 @@ static void __noinline __not_in_flash_func(presentFrame)()
                 }
                 waited += time_us_32() - w0;
             }
+#if FRENS_LCD
+            r2_render_rows(bandBuf, R2_W, y, y + DRAW_BAND);
+            for (int i = 0; i < DRAW_BAND; i++)
+                memcpy(fbLine(PIC_Y + y + i) + PIC_X, bandBuf + i * R2_W, R2_W * sizeof(uint16_t));
+#else
             r2_render_rows(fbLine(PIC_Y + y) + PIC_X, SCREENWIDTH, y, y + DRAW_BAND);
+#endif
 #if R2_FRAME_STATS
             if (!behind && time_us_32() - frameStartUs > rowSentUs(y))
                 stats.torn++;

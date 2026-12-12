@@ -17,6 +17,7 @@ An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards wi
 
 - **Adafruit Fruit Jam Touch Deck.** The game now runs on an Adafruit Fruit Jam with the [Fruit Jam Touch Deck 2.8"](https://www.adafruit.com/product/6562) display instead of a monitor, with sound from the speaker or the headphone jack of the Fruit Jam. See [Fruit Jam Touch Deck](https://github.com/PicoPlus-devel/pico-robocop2#fruit-jam-touch-deck) in the readme.
 - **USB controllers.** A USB controller that briefly stopped responding stayed unresponsive until it was plugged in again. It now recovers by itself.
+- **Button layout.** A NES controller now shoots left with B and jumps with A. Controllers with four face buttons follow the new *Button Layout* setting, as in pico-infonesPlus. NES, the default, shoots left with the bottom button and jumps with the right one. SNES shoots left with Y, jumps with B and shoots right with A. Rapid fire now applies to shooting left instead of right and is called *Rapid Fire on B*.
 
 ## v0.1.1
 

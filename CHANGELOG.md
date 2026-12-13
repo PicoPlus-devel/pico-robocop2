@@ -1,6 +1,6 @@
 # pico-robocop2
 
-An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards with HDMI output.
+An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards with HDMI output. Besides HDMI, LCD screens are supported, starting with the Fruit Jam Touch Deck.
 
 # General Info
 
@@ -12,6 +12,12 @@ An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards wi
 > An **RP2350** board with HSTX video output **and 8 MB of PSRAM, or 16 MB of flash**, is required: the Adafruit Fruit Jam, a Pimoroni Pico Plus 2, the Murmulator M2, the Adafruit Feather RP2350 with HSTX port and PSRAM, the Olimex RP2040-PICO-PC with a Pico Plus 2, the Pico Computer 3 or the PCB for the Waveshare RP2350-PiZero. Without PSRAM, a board with 16 MB of flash, such as the RP2350-PiZero, runs the game from flash. The original RP2040 (Pico 1) and boards with less flash and no PSRAM, such as the Raspberry Pi Pico 2, are not supported.
 
 # Changelog
+
+## Next release
+
+- **Adafruit Fruit Jam Touch Deck.** The game now runs on an Adafruit Fruit Jam with the [Fruit Jam Touch Deck 2.8"](https://www.adafruit.com/product/6562) display instead of a monitor, with sound from the speaker or the headphone jack of the Fruit Jam. See [Fruit Jam Touch Deck](https://github.com/PicoPlus-devel/pico-robocop2#fruit-jam-touch-deck) in the readme.
+- **USB controllers.** A USB controller that briefly stopped responding stayed unresponsive until it was plugged in again. It now recovers by itself.
+- **Button layout.** A NES controller now shoots left with B and jumps with A. Controllers with four face buttons follow the new *Button Layout* setting, as in pico-infonesPlus. NES, the default, shoots left with the bottom button and jumps with the right one. SNES shoots left with Y, jumps with B and shoots right with A. Rapid fire now applies to shooting left instead of right and is called *Rapid Fire on B*.
 
 ## v0.1.1
 
@@ -39,6 +45,7 @@ Wiring and assembly are the same as for the NES emulator; see the [pico-infonesP
 | Board | Binary |
 |:--|:--|
 | Adafruit Fruit Jam | [picoRoboCop2_AdafruitFruitJam_arm_piousb.uf2](https://github.com/PicoPlus-devel/pico-robocop2/releases/latest/download/picoRoboCop2_AdafruitFruitJam_arm_piousb.uf2) |
+| Adafruit Fruit Jam with the Fruit Jam Touch Deck | [picoRoboCop2_AdafruitFruitJamTouchDeck_arm_piousb.uf2](https://github.com/PicoPlus-devel/pico-robocop2/releases/latest/download/picoRoboCop2_AdafruitFruitJamTouchDeck_arm_piousb.uf2) |
 | Adafruit Feather RP2350 with TLV320DAC3100 | [picoRoboCop2_AdafruitFeatherRP2350_TLV320DAC3100_arm_piousb.uf2](https://github.com/PicoPlus-devel/pico-robocop2/releases/latest/download/picoRoboCop2_AdafruitFeatherRP2350_TLV320DAC3100_arm_piousb.uf2) |
 
 ### Breadboard

@@ -1,8 +1,10 @@
 # pico-robocop2
 
-**pico-robocop2** is an emulator of Data East's arcade game **RoboCop 2** (1991) for RP2350-based microcontroller boards with PSRAM or 16 MB of flash, with video and audio over HDMI. It emulates the board: the 68000 main CPU at 14 MHz, the two DECO 55 tile generators (four scrolling playfields), the DECO 52 sprite generator, the DECO 146 that holds the inputs, the DIP switches and the protection, and the sound board, a Hudson HuC6280 with a Yamaha YM2203, a Yamaha YM2151 and two OKI MSM6295s for the sampled music, voices and effects. The emulation is based on the cninja driver of [MAME](https://www.mamedev.org/) with MAME's Data East devices, the 68000 core [Musashi](https://github.com/kstenerud/Musashi), and MAME's HuC6280, YM2203, YM2151 and MSM6295 emulations.
+**pico-robocop2** is an emulator of Data East's arcade game **RoboCop 2** (1991) for RP2350-based microcontroller boards with PSRAM or 16 MB of flash, with video and audio over HDMI. Besides HDMI, LCD screens are supported, starting with the [Fruit Jam Touch Deck](#fruit-jam-touch-deck). It emulates the board: the 68000 main CPU at 14 MHz, the two DECO 55 tile generators (four scrolling playfields), the DECO 52 sprite generator, the DECO 146 that holds the inputs, the DIP switches and the protection, and the sound board, a Hudson HuC6280 with a Yamaha YM2203, a Yamaha YM2151 and two OKI MSM6295s for the sampled music, voices and effects. The emulation is based on the cninja driver of [MAME](https://www.mamedev.org/) with MAME's Data East devices, the 68000 core [Musashi](https://github.com/kstenerud/Musashi), and MAME's HuC6280, YM2203, YM2151 and MSM6295 emulations.
 
 It runs on the [Adafruit Fruit Jam](https://www.adafruit.com/product/6200), the [Pimoroni Pico Plus 2](https://shop.pimoroni.com/products/pimoroni-pico-plus-2?variant=42092668289107) with the Adafruit DVI breakout, the [Murmulator M2](https://murmulator.ru), the [Adafruit Feather RP2350 with HSTX Port](https://www.adafruit.com/product/6130) with PSRAM, the [Olimex RP2040-PICO-PC](https://www.olimex.com/Products/MicroPython/PICO/RP2040-PICO-PC/) with a Pimoroni Pico Plus 2, the [Pico Computer 3](https://github.com/UKTailwind/Pico-Computer-3), and the [PCB for the Waveshare RP2350-PiZero](https://github.com/PicoPlus-devel/pico-infonesPlus#pcb-with-waveshare-rp2350-pizero); see [Supported hardware](#supported-hardware). Without PSRAM, the game runs from the board's flash memory on a board with 16 MB of it; see [Boards without PSRAM](#boards-without-psram).
+
+The Adafruit Fruit Jam can also be used with the [Fruit Jam Touch Deck 2.8"](https://www.adafruit.com/product/6562) display instead of a monitor; see [Fruit Jam Touch Deck](#fruit-jam-touch-deck).
 
 It uses the same menu, display, audio and controller framework as this family of emulators:
 
@@ -109,7 +111,7 @@ When no version is complete, the board shows a screen that names the missing fil
 
 ## Supported hardware
 
-An RP2350 board is required, and video must run over HSTX. A board without PSRAM needs 16 MB of flash; see [Boards without PSRAM](#boards-without-psram). Only the seven hardware configurations below are built; the build stops with an error for RP2040 boards and for the configurations that use the bit-banged PicoDVI driver.
+An RP2350 board is required, and video must run over HSTX or go to the display of the [Fruit Jam Touch Deck](#fruit-jam-touch-deck). A board without PSRAM needs 16 MB of flash; see [Boards without PSRAM](#boards-without-psram). Only the eight hardware configurations below are built; the build stops with an error for RP2040 boards and for the configurations that use the bit-banged PicoDVI driver.
 
 | HW_CONFIG | Hardware | Binary |
 | --- | --- | --- |
@@ -120,6 +122,7 @@ An RP2350 board is required, and video must run over HSTX. A board without PSRAM
 | 15 | [Olimex RP2040-PICO-PC](https://www.olimex.com/Products/MicroPython/PICO/RP2040-PICO-PC/) with a Pimoroni Pico Plus 2 | `picoRoboCop2_OlimexPicoPC_arm.uf2` |
 | 17 | [Pico Computer 3](https://github.com/UKTailwind/Pico-Computer-3) | `picoRoboCop2_PicoComputer3_arm.uf2` |
 | 18 | [PCB for the Waveshare RP2350-PiZero](https://github.com/PicoPlus-devel/pico-infonesPlus#pcb-with-waveshare-rp2350-pizero), with or without PSRAM | `picoRoboCop2_WaveShareRP2350PiZeroLiuPCB_arm_piousb.uf2` |
+| 19 | [Adafruit Fruit Jam](https://www.adafruit.com/product/6200) with the [Fruit Jam Touch Deck 2.8"](https://www.adafruit.com/product/6562) | `picoRoboCop2_AdafruitFruitJamTouchDeck_arm_piousb.uf2` |
 
 Notes per configuration:
 
@@ -128,7 +131,8 @@ Notes per configuration:
 - **HW_CONFIG 15**: a board with 8 MB of PSRAM is required, with its chip select on GPIO 8 or GPIO 47. A NES or SNES controller can be connected to the UEXT connector: clock on GPIO 5, latch on GPIO 9 and data on GPIO 20.
 - **HW_CONFIG 17**: the Pico Computer 3 has 8 MB of PSRAM on the board. Up to two NES or SNES controllers and a Wii Classic controller connect to its I/O header H4; see [Pico Computer 3](https://github.com/PicoPlus-devel/pico-infonesPlus#pico-computer-3) in the pico-infonesPlus readme.
 - **HW_CONFIG 18**: a PCB for the [Waveshare RP2350-PiZero](https://www.waveshare.com/rp2350-pizero.htm), designed by Liu Szuping ([szuping](https://github.com/szuping)). Without PSRAM the game runs from the board's 16 MB of flash. An 8 MB PSRAM chip is optional and has to be soldered onto the RP2350-PiZero; a board that combines it with a non-Winbond flash chip needs the [flash_config fix](https://github.com/PicoPlus-devel/pico-infonesPlus#psram-with-a-non-winbond-flash-chip) first. During play, some TVs and monitors lose the picture for a few seconds at a time, while others show it without interruption. This is a limitation of the RP2350-PiZero at 384 MHz. See [PCB with Waveshare RP2350-PiZero](https://github.com/PicoPlus-devel/pico-infonesPlus#pcb-with-waveshare-rp2350-pizero) in the pico-infonesPlus readme.
-- **Audio** is sent over HDMI by default. Configurations 8, 13, 14, 17 and 18 also have an I2S audio output, selected with *External Audio* in the settings menu; on the Fruit Jam, plugging in headphones selects it automatically. Configuration 2 has HDMI audio only. Configuration 15 plays the sound through HDMI and the board's audio jack at the same time.
+- **HW_CONFIG 19**: the Adafruit Fruit Jam with the [Fruit Jam Touch Deck 2.8"](https://www.adafruit.com/product/6562) display in place of a monitor; see [Fruit Jam Touch Deck](#fruit-jam-touch-deck).
+- **Audio** is sent over HDMI by default. Configurations 8, 13, 14, 17 and 18 also have an I2S audio output, selected with *External Audio* in the settings menu; on the Fruit Jam, plugging in headphones selects it automatically. Configuration 2 has HDMI audio only. Configuration 15 plays the sound through HDMI and the board's audio jack at the same time. Configuration 19 has no HDMI output and always plays the sound through the speaker or the headphone jack of the Fruit Jam.
 
 ### Boards without PSRAM
 
@@ -144,9 +148,22 @@ For wiring and assembly instructions, see the setup sections of the [pico-infone
 
 ## Overclocking
 
-All seven configurations run at **384 MHz at 1.35 V**, as pico-salamander and pico-outrun do. The clock is fixed, and the *Overclock* entry of the settings menu is not shown. The 68000 and the drawing run on the first core; the second core feeds the display and runs the sound board in between, a frame behind. When a frame takes longer than the display allows, pictures are left out (see [Status and limitations](#status-and-limitations)), so the game and its sound keep their speed.
+All eight configurations run at **384 MHz at 1.35 V**, as pico-salamander and pico-outrun do. The clock is fixed, and the *Overclock* entry of the settings menu is not shown. The 68000 and the drawing run on the first core; the second core feeds the display and runs the sound board in between, a frame behind. When a frame takes longer than the display allows, pictures are left out (see [Status and limitations](#status-and-limitations)), so the game and its sound keep their speed.
 
 Use this software at your own risk. I am not responsible in any way for damage to your board and/or connected peripherals caused by using this software or by incorrect wiring or voltages.
+
+***
+
+## Fruit Jam Touch Deck
+
+<img src="docs/images/TouchDeck.jpg" width="400" alt="The Fruit Jam Touch Deck 2.8-inch display (Rev A) on a Fruit Jam">
+
+The [Adafruit Fruit Jam Touch Deck 2.8"](https://www.adafruit.com/product/6562) is a 320 x 240 display that plugs onto the Fruit Jam and is used instead of a monitor. There is no HDMI output. Flash `picoRoboCop2_AdafruitFruitJamTouchDeck_arm_piousb.uf2` instead of the Fruit Jam binary.
+
+- The picture is shown as on a monitor, one pixel of the game to one pixel of the display.
+- The settings menu does not offer the screen mode, the scanline type, *External Audio* or the overscan fix for the menus: the display has no scanlines and no overscan, and the sound always comes from the speaker or the headphone jack of the Fruit Jam.
+- The touch screen and the buttons of the Touch Deck are not used.
+- The USB-C port of the Fruit Jam appears on a computer as a serial port that carries the emulator's log messages, and in [USB drive mode](#usb-drive-mode) also as a drive.
 
 ***
 
@@ -169,15 +186,18 @@ Press **SELECT + START** to open the settings menu, select **USB drive mode**, a
 
 **B** also leaves the screen. If no computer has claimed the drive within twenty seconds, it closes by itself. The entry is also available on the screen that reports missing game data; after leaving the menu from that screen, the board restarts and looks for the set again.
 
+On the Fruit Jam with the [Touch Deck](#fruit-jam-touch-deck) (HW_CONFIG 19), the USB-C port is also the serial port for log messages. Entering and leaving USB drive mode disconnects and reconnects the port for about a second, as the drive is added to it and removed again.
+
 ***
 
 ## Controllers
 
 | Controller | What works |
 | --- | --- |
-| USB gamepad (XInput, DualShock 4 / DualSense, generic HID, 8BitDo) | Everything. Buttons are read by position; see [In-game controls](#in-game-controls). |
-| USB keyboard | Everything: the arrow keys move, **V** shoots left, **X** shoots right, **Z** or **C** jumps, **S** is Start and **A** is Coin. In the menus, Enter selects and Esc goes back. |
-| NES or SNES controller on the GPIO port | Everything; a NES controller has no left face button, so it cannot shoot left. |
+| USB gamepad (XInput, DualShock 4 / DualSense, generic HID, 8BitDo) | Everything. The *Button Layout* setting chooses the buttons; see [In-game controls](#in-game-controls). |
+| USB keyboard | Everything: the arrow keys move, **Z** shoots left, **X** or **C** jumps, **V** shoots right, **S** is Start and **A** is Coin. In the menus, Enter selects and Esc goes back. |
+| SNES controller on the GPIO port | Everything. |
+| NES controller (USB or GPIO port) | Playable with two of the three buttons: **B** shoots left and **A** jumps. Shooting to the right is not available. |
 | Wii Classic / SNES-Classic-mini pad (I2C port) | Everything, with the same button labels as the SNES controller. Player 1 only. |
 
 The first USB controller or keyboard, the controller on the first GPIO port and the Wii Classic controller are combined into player 1; the second USB controller and the controller on the second GPIO port into player 2.
@@ -186,23 +206,30 @@ The first USB controller or keyboard, the controller on the first GPIO port and 
 
 ## In-game controls
 
-The RoboCop 2 cabinet has an eight-way joystick and three buttons for each player: shoot to the left, shoot to the right, and jump. On a controller they are laid out by position: the left face button shoots left, the right face button shoots right, and the bottom and top face buttons jump.
+The RoboCop 2 cabinet has an eight-way joystick and three buttons for each player: shoot to the left, jump, and shoot to the right.
+
+On a NES controller, **B** shoots left and **A** jumps. On a controller with four face buttons (SNES, Xbox, PlayStation, Wii Classic), the *Button Layout* setting in the settings menu chooses the buttons, as in pico-infonesPlus. **NES**, the default, uses them as a NES controller: the bottom button shoots left, the right one jumps and the left one shoots right. **SNES** uses them as SNES games do: the left button shoots left, the bottom one jumps and the right one shoots right. In both layouts the top button jumps as well. All arcade games share the setting.
+
+| Action | NES controller | Button Layout SNES | Button Layout NES | Keyboard |
+| --- | --- | --- | --- | --- |
+| Shoot left | B | Y | B | Z |
+| Jump | A | B or X | A or X | X or C |
+| Shoot right | - | A | Y | V |
+
+The two layout columns name the buttons as on a SNES controller. On an Xbox pad, SNES Y, B, A and X are X, A, B and Y; on a PlayStation pad they are Square, Cross, Circle and Triangle.
 
 | Action | SNES / Wii Classic | Xbox pad | PlayStation pad | Keyboard |
 | --- | --- | --- | --- | --- |
 | Move | D-pad | D-pad | D-pad | Arrow keys |
-| Shoot left | Y (left face button) | X | Square | V |
-| Shoot right | A (right face button) | B | Circle | X |
-| Jump | B (bottom face button) or X (top) | A or Y | Cross or Triangle | Z or C |
 | 1 player start | Start | Menu | Options | S |
 | 2 player start | Start on the second controller | Menu on the second controller | Options on the second controller | - |
 | Insert a coin | Select (on release) | View | Share | A |
 | Frame rate display on/off | Start + A | Menu + B | Options + Circle | S + X |
 | Settings menu | Select + Start | View + Menu | Share + Options | A + S |
 
-A coin is inserted when SELECT is released, and only when no other button was pressed while it was held, so opening the settings menu does not insert a coin. Each controller's SELECT feeds its own coin slot. While START is held, A switches the frame rate display (in the top left corner of the picture) on or off. A has a rapid fire setting.
+A coin is inserted when SELECT is released, and only when no other button was pressed while it was held, so opening the settings menu does not insert a coin. Each controller's SELECT feeds its own coin slot. While START is held, A switches the frame rate display (in the top left corner of the picture) on or off. Shooting to the left has a rapid fire setting, *Rapid Fire on B*, named after the NES controller's button.
 
-**SELECT + START** opens the settings menu while the game keeps its state. It offers the screen mode (with or without scanlines) and the scanline type, the frame rate display, audio on/off, rapid fire on A, the external audio output on boards that have one, the volume and the NeoPixel VU meter on the Fruit Jam, *Reset Game*, the controller test screen, [USB drive mode](#usb-drive-mode), BOOTSEL mode, the overscan fix for the menus and the [DIP switches](#dip-switches) of the game. When started from pico-bootLoader, it also offers *Return to boot loader*. Changes are only applied when **SAVE** is selected.
+**SELECT + START** opens the settings menu while the game keeps its state. It offers the screen mode (with or without scanlines) and the scanline type, the frame rate display, audio on/off, the button layout, rapid fire on B, the external audio output on boards that have one, the volume and the NeoPixel VU meter on the Fruit Jam, *Reset Game*, the controller test screen, [USB drive mode](#usb-drive-mode), BOOTSEL mode, the overscan fix for the menus and the [DIP switches](#dip-switches) of the game. When started from pico-bootLoader, it also offers *Return to boot loader*. Changes are only applied when **SAVE** is selected.
 
 ### DIP switches
 

@@ -65,11 +65,11 @@
  *   --scale N      window size, N times the picture (default 3)
  *   --mute         no sound output; paced on a timer
  * The keys are those of a USB keyboard on the board, mapped as on the board
- * (r2_input.c): arrows joystick, V shoots left, X shoots right, Z or C jumps,
- * A coin (when released), S start; also MAME's 5 coin, 1 start, 2 two player
- * start. A+S resets the game (the board opens its settings menu). Space
- * pauses, N steps a frame while paused, Tab (held) fast-forwards, F12 dumps
- * the frame on screen, Esc quits.
+ * (r2_input.c, a keyboard plays as a NES pad): arrows joystick, Z shoots
+ * left, V shoots right, X or C jumps, A coin (when released), S start; also
+ * MAME's 5 coin, 1 start, 2 two player start. A+S resets the game (the board
+ * opens its settings menu). Space pauses, N steps a frame while paused, Tab
+ * (held) fast-forwards, F12 dumps the frame on screen, Esc quits.
  *
  * From pico-salamander's sal_host.c.
  */
@@ -701,7 +701,7 @@ int main(int argc, char **argv)
     for (int f = 0; f < frames && !quit; f++)
     {
         int settings = 0, fps = 0;
-        uint32_t in = r2_pads_map(&pads, pad, 0, 0, &settings, &fps);
+        uint32_t in = r2_pads_map(&pads, pad, 0, r2_pads_roles(pad, 0), 0, 0, &settings, &fps);
         if (settings)
         {
             printf("frame %d: SELECT+START: reset\n", f);

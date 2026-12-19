@@ -45,6 +45,7 @@ typedef struct
      * the next free offset */
     int staged;
     uint32_t stage_next;
+    r2_files_t placed; /* the files that have their place there */
     /* the region's halves of files: logical block -> where it was loaded */
     uint8_t map[MAX_BLOCKS];
     uint32_t block;
@@ -63,6 +64,8 @@ static uint8_t *dest(void *arg, int i)
         /* whole, at the next free place; its halves mapped to where MAME
          * puts them */
         const uint32_t half = f->size / 2;
+        if (c->placed >> i & 1)
+            return r + c->map[f->offset / half] * half; /* tried again: the first file had a wrong CRC */
         if (f->region != c->staged || !c->block || half != c->block || c->stage_next + f->size > c->size[f->region] ||
             f->offset / half >= MAX_BLOCKS || f->cont / half >= MAX_BLOCKS)
         {
@@ -71,6 +74,7 @@ static uint8_t *dest(void *arg, int i)
         }
         const uint32_t at = c->stage_next;
         c->stage_next += f->size;
+        c->placed |= (r2_files_t)1 << i;
         c->map[f->offset / half] = (uint8_t)(at / half);
         c->map[f->cont / half] = (uint8_t)(at / half + 1);
         return r + at;
@@ -90,19 +94,20 @@ static void join_words(uint16_t *out, const uint8_t *even, const uint8_t *odd, u
         out[k] = (uint16_t)((even[k] << 8) | odd[k]);
 }
 
+/* four pixels of a plane, the leftmost in bit 3, to bit 0 of four nibbles,
+ * the leftmost in the low one */
+static const uint16_t nib4[16] = {0x0000, 0x1000, 0x0100, 0x1100, 0x0010, 0x1010, 0x0110, 0x1110,
+                                  0x0001, 0x1001, 0x0101, 0x1101, 0x0011, 0x1011, 0x0111, 0x1111};
+
 /* 8 pixels of four planes (p3 the pen's bit 3), the leftmost in bit 7 of
  * each, to a word of nibbles, the leftmost in the low one */
-static uint32_t row8(uint8_t p3, uint8_t p2, uint8_t p1, uint8_t p0)
+static inline uint32_t row8(uint8_t p3, uint8_t p2, uint8_t p1, uint8_t p0)
 {
-    uint32_t w = 0;
-    for (int x = 0; x < 8; x++)
-    {
-        const int b = 7 - x;
-        const uint32_t pen = (uint32_t)(((p3 >> b) & 1) << 3 | ((p2 >> b) & 1) << 2 | ((p1 >> b) & 1) << 1 |
-                                        ((p0 >> b) & 1));
-        w |= pen << (4 * x);
-    }
-    return w;
+    const uint32_t l = (uint32_t)nib4[p3 >> 4] << 3 | (uint32_t)nib4[p2 >> 4] << 2 | (uint32_t)nib4[p1 >> 4] << 1 |
+                       nib4[p0 >> 4];
+    const uint32_t r = (uint32_t)nib4[p3 & 15] << 3 | (uint32_t)nib4[p2 & 15] << 2 | (uint32_t)nib4[p1 & 15] << 1 |
+                       nib4[p0 & 15];
+    return l | r << 16;
 }
 
 /* charlayout from the two lanes of the region (even, odd bytes): char t,
@@ -172,6 +177,18 @@ static void char_in_place(uint8_t *p)
     uint32_t *out = (uint32_t *)p;
     for (int y = 0; y < 8; y++)
         out[y] = row8(t[24 + y], t[8 + y], t[16 + y], t[y]);
+}
+
+/* Clears the memory of a region, unless the wanted files fill it: clearing
+ * the graphics' megabytes takes half a second. */
+static void clear_unfilled(const r2_set_info_t *s, r2_files_t want, int region, uint8_t *raw)
+{
+    uint32_t n = 0;
+    for (int i = 0; i < s->nfiles; i++)
+        if ((want >> i & 1) && s->files[i].region == region)
+            n += s->files[i].size;
+    if (n < s->region_size[region])
+        memset(raw, 0, s->region_size[region]);
 }
 
 /* the wanted files of these regions */
@@ -258,7 +275,7 @@ r2_files_t r2_load(r2_set_id_t set, int v, const r2_io_t *io, const char *dir, v
         raw = (uint8_t *)alloc(s->region_size[r]);
         if (!out[p] || !raw)
             goto fail;
-        memset(raw, 0, s->region_size[r]);
+        clear_unfilled(s, want, r, raw);
         CTX_RESET();
         c.region[r] = raw;
         if (gfx[k].staged)

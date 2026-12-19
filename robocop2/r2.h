@@ -206,7 +206,8 @@ int r2_variant_nearest(r2_set_id_t set, r2_files_t found);
 r2_files_t r2_probe(r2_set_id_t set, const r2_io_t *io, const char *dir);
 
 /* The ROM loader: loads the files in `want` from dir, each to dest(arg, i)
- * (i = its index in the set's files), which may return NULL to skip one.
+ * (i = its index in the set's files), which may return NULL to skip one and
+ * may be asked again for the same file (a file with a wrong CRC came first).
  * Returns the mask of the wanted files found. */
 r2_files_t r2_load_files(r2_set_id_t set, r2_files_t want, const r2_io_t *io, const char *dir,
                          uint8_t *(*dest)(void *arg, int i), void *arg);

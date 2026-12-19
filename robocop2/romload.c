@@ -6,8 +6,8 @@
  * Finds a set's files in a directory, inside zips (merged, split or non-merged
  * MAME sets, clone subfolders included) or as loose files. Files are
  * identified by size and CRC32, so their names and their place in a zip do
- * not matter. One exception: a probe takes a loose file by its name and size,
- * without reading it (updateAll installs the sets unzipped, under MAME's
+ * not matter. One exception: a loose file is taken by its name and size; a
+ * probe does not read it (updateAll installs the sets unzipped, under MAME's
  * names, and reading every file for its CRC takes seconds on a slow card);
  * its CRC is checked when it is loaded. A loose file whose name the set does
  * not have, or has for two files of different CRCs, is still identified by
@@ -23,9 +23,10 @@
  * The file system is reached through r2_io_t, so the same code runs on FatFs
  * on the board and on stdio in the host harness. Large buffers come from the
  * allocator of r2_io_t, never the stack: the inflate state alone is about
- * 8 KB. Files are read CHUNK bytes at a time, never whole. A loose file is
- * read twice when it is loaded (once for its CRC, then into place); a zip
- * entry is inflated straight into place.
+ * 8 KB. A loose file with the name and size of a wanted file is read once
+ * when it is loaded, straight into place, and its CRC is checked there. Only
+ * loose files under other names are read for their CRC first (CHUNK bytes at
+ * a time), then again into place. A zip entry is inflated straight into place.
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -276,7 +277,7 @@ static void note_loose(const job_t *j, int idx, const char *path, uint32_t size)
  * Loose files
  * ------------------------------------------------------------------------ */
 
-/* A probe's look at a loose file: the index of the still-missing wanted file
+/* A loose file by its name: the index of the still-missing wanted file
  * with its name (any case) and size, or -1, also when the set has the name and
  * size for two files of different CRCs, wanted or not (then the CRC decides:
  * the file may be another version's). */
@@ -326,6 +327,22 @@ static r2_files_t load_loose(const job_t *j, const r2_io_t *io, const char *path
     return found;
 }
 
+/* Loading: the loose file with the name and size of wanted file idx, read once,
+ * straight into place, and checked there. When its CRC is wrong, another file
+ * may still be the right one: it then goes to the same place. */
+static r2_files_t load_named(const job_t *j, const r2_io_t *io, const char *path, int idx, r2_files_t found)
+{
+    void *fh = io->open(io->ctx, path);
+    if (!fh)
+        return found;
+    const uint32_t size = j->s->files[idx].size;
+    uint8_t *dst = j->dest(j->arg, idx);
+    if (dst && io->read_at(io->ctx, fh, 0, dst, size) == (int)size && crc32_of(dst, size) == j->s->files[idx].crc)
+        found |= BIT(idx);
+    io->close(io->ctx, fh);
+    return found;
+}
+
 /* ---------------------------------------------------------------------------
  * Directory scan
  * ------------------------------------------------------------------------ */
@@ -338,7 +355,7 @@ typedef struct
     char name[MAX_NAME];
     uint32_t size;
     uint8_t is_zip;
-    uint8_t taken; /* a loose file the probe took by its name */
+    uint8_t taken; /* a loose file taken by its name */
 } candidate_t;
 
 typedef struct
@@ -410,13 +427,10 @@ static r2_files_t scan_dir(const job_t *j, const r2_io_t *io, const char *dir, r
     }
 
     char path[MAX_NAME * 2 + 64];
-    /* pass 0: the set's own zips, pass 1: other zips, pass 2: loose files
-     * (a probe: by their names), pass 3 (a probe): the loose files not taken
-     * by name, by their CRCs */
+    /* pass 0: the set's own zips, pass 1: other zips, pass 2: loose files by
+     * their names, pass 3: the loose files not taken by name, by their CRCs */
     for (int pass = 0; pass < 4 && (found & j->want) != j->want; pass++)
     {
-        if (pass == 3 && j->dest)
-            break; /* loading: pass 2 read them all */
         for (int i = 0; i < sc.count && (found & j->want) != j->want; i++)
         {
             candidate_t *c = &sc.list[i];
@@ -428,11 +442,18 @@ static r2_files_t scan_dir(const job_t *j, const r2_io_t *io, const char *dir, r
                 continue;
             if (c->is_zip)
                 found = load_zip(j, io, path, found);
-            else if (pass == 2 && !j->dest)
+            else if (pass == 2)
             {
                 const int idx = wanted_by_name(j, found, c->name, c->size);
                 if (idx < 0)
                     continue;
+                if (j->dest)
+                {
+                    const r2_files_t before = found;
+                    found = load_named(j, io, path, idx, found);
+                    c->taken = found != before;
+                    continue;
+                }
                 found |= BIT(idx);
                 c->taken = 1;
                 if (j->locs)

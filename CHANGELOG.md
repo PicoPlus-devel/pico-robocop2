@@ -21,6 +21,7 @@ An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards wi
 - **USB controllers.** A USB controller that briefly stopped responding stayed unresponsive until it was plugged in again. It now recovers by itself.
 - **Button layout.** A NES controller now shoots left with B and jumps with A. Controllers with four face buttons follow the new *Button Layout* setting, as in pico-infonesPlus. NES, the default, shoots left with the bottom button and jumps with the right one. SNES shoots left with Y, jumps with B and shoots right with A. Rapid fire now applies to shooting left instead of right and is called *Rapid Fire on B*.
 - **Volume.** *Fruit Jam Volume Control* in the settings menu is now called *Volume* and also sets the level of the Feather RP2350 with the TLV320DAC3100 and the audio jack of the Olimex RP2040-PICO-PC. A short tune plays while it is selected, so you can hear the level.
+- **Faster start.** The game starts much faster when its ROM files are unzipped, as updateAll installs them.
 
 ## v0.1.1
 

@@ -96,6 +96,8 @@ typedef struct
      * NULL for malloc and free. */
     void *(*alloc)(void *ctx, uint32_t size);
     void (*free)(void *ctx, void *p);
+    /* Told of each file loaded, by its size: for a progress bar. NULL: nobody. */
+    void (*loaded)(void *ctx, uint32_t size);
 } r2_io_t;
 
 /* --- The ROM sets ----------------------------------------------------------- */

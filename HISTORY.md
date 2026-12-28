@@ -1,5 +1,9 @@
 # History of changes
 
+## v0.1.1
+
+- Fix: in v0.1 the game did not start. The board found the game's files but still showed "No complete ROM set found".
+
 ## v0.1
 
 - First release: *RoboCop 2*, from MAME's ROM set, with music, sound effects and voices.

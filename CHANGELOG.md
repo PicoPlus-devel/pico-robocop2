@@ -1,6 +1,6 @@
 # pico-robocop2
 
-**v0.2** adds support for the Adafruit Fruit Jam Touch Deck and a *Button Layout* setting, extends the volume setting to more boards, and lets USB controllers recover by themselves when they briefly stop responding.
+**v0.3** adds a graphical menu, with settings that open over the running game, three color themes and a splash screen with a tune.
 
 An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards with HDMI output. Besides HDMI, LCD screens are supported, starting with the Fruit Jam Touch Deck.
 
@@ -15,6 +15,17 @@ An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards wi
 
 # Changelog
 
+## v0.3
+
+- **Settings.** The settings open in a panel, and the game stays visible behind it. The DIP switches of the game have a group of their own. The controller test and USB drive mode have a new look as well, and *System info* shows the version, the board and the free space.
+- **Select button.** When the game is not on the SD card, Select now opens the settings, where you find USB drive mode. During the game, Select+Start still opens them.
+- **Themes.** Choose Dark, Light or NES grey with *Theme* in the settings menu.
+- **Splash screen.** A new splash screen, with a short 8-bit tune and a small firework. *Startup tune* in the settings menu turns it off.
+- **Button clicks.** With *Button clicks* in the settings menu, a short click is heard when a button is pressed in the settings. It is off by default.
+- **Loading.** The screens shown while the game loads or is copied into flash have a new look.
+
+See [Graphical menu](https://github.com/PicoPlus-devel/pico-robocop2#graphical-menu).
+
 ## v0.2
 
 - **Adafruit Fruit Jam Touch Deck.** The game now runs on an Adafruit Fruit Jam with the [Fruit Jam Touch Deck 2.8"](https://www.adafruit.com/product/6562) display instead of a monitor, with sound from the speaker or the headphone jack of the Fruit Jam. See [Fruit Jam Touch Deck](https://github.com/PicoPlus-devel/pico-robocop2#fruit-jam-touch-deck) in the readme.
@@ -22,10 +33,6 @@ An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards wi
 - **Button layout.** A NES controller now shoots left with B and jumps with A. Controllers with four face buttons follow the new *Button Layout* setting, as in pico-infonesPlus. NES, the default, shoots left with the bottom button and jumps with the right one. SNES shoots left with Y, jumps with B and shoots right with A. Rapid fire now applies to shooting left instead of right and is called *Rapid Fire on B*.
 - **Volume.** *Fruit Jam Volume Control* in the settings menu is now called *Volume* and also sets the level of the Feather RP2350 with the TLV320DAC3100 and the audio jack of the Olimex RP2040-PICO-PC. A short tune plays while it is selected, so you can hear the level.
 - **Faster start.** The game starts much faster when its ROM files are unzipped, as updateAll installs them.
-
-## v0.1.1
-
-- Fix: in v0.1 the game did not start. The board found the game's files but still showed "No complete ROM set found".
 
 ## previous changes
 

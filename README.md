@@ -183,6 +183,7 @@ There are no save files: the game has no save states, and high scores are not wr
 <img src="docs/screenshots/graphical-menu.png" alt="The splash screen, the settings over a running game, the game's DIP switches and a message in the Light theme">
 
 - The settings and the messages have the same look, with the colors selected with **Theme** in the settings menu: *Dark*, *Light* or *NES grey*. The settings open in a panel; during a game, the game remains visible around and through it.
+- The monitor of the cabinet on the splash screen shows a title screen and a few seconds of the game, repeated for as long as the splash screen is shown.
 - A short tune is played with the splash screen, and the line under the title ends in a firework on its last chord. The game then starts. The tune starts 4 seconds after the video signal, because a monitor needs a few seconds before it shows a picture. Any button closes the splash screen and ends the tune. The tune can be turned off with **Startup tune** in the settings menu. The splash screen is not shown when the emulator is started from pico-bootLoader.
 - While the game is read from the SD card into PSRAM, its title and a progress bar are shown.
 - With **Button clicks** in the settings menu, a short click is heard when a button is pressed in the settings. It is off by default.
@@ -292,7 +293,7 @@ tools/mkdeco146.py /path/to/mame/src/mame/dataeast/deco146.cpp > robocop2/r2_dec
 
 The built-in screensaver image (`DefaultSS444.c`, `DefaultSS555.c`) is made from the title screen by `tools/mkdefaultss.py`, the screenshots of this README by `tools/screenshots.sh`, and the menu artwork of pico-bootLoader by `tools/mkartwork.py` from the frames of `tools/capture_footage.sh`; all take the pictures from your own ROM set through the host harness. `tools/mkupdateall.py` writes the set into pico-bootLoader's `updateAll/updateAll.json` from the ROM table, `robocop2/r2_sets.c`.
 
-The picture of the splash screen (`splash_picture.h`) is made from `assets/SplashPicture.png` with pico_shared's `tools/mkpicture8.py`.
+The picture of the splash screen (`splash_picture.h`) is made from `assets/SplashPicture.png` with pico_shared's `tools/mkpicture8.py`. The moving picture on the cabinet's monitor is made by the same tool from frames of RoboCop 2, captured with the host harness.
 
 ### Host test harness
 

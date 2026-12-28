@@ -20,7 +20,7 @@ An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards wi
 - **Settings.** The settings open in a panel, and the game stays visible behind it. The DIP switches of the game have a group of their own. The controller test and USB drive mode have a new look as well, and *System info* shows the version, the board and the free space.
 - **Select button.** When the game is not on the SD card, Select now opens the settings, where you find USB drive mode. During the game, Select+Start still opens them.
 - **Themes.** Choose Dark, Light or NES grey with *Theme* in the settings menu.
-- **Splash screen.** A new splash screen, with a short 8-bit tune and a small firework. *Startup tune* in the settings menu turns it off.
+- **Splash screen.** A new splash screen, with a game playing on the arcade cabinet, a short 8-bit tune and a small firework. *Startup tune* in the settings menu turns it off.
 - **Button clicks.** With *Button clicks* in the settings menu, a short click is heard when a button is pressed in the settings. It is off by default.
 - **Loading.** While the game is read from the SD card, its title and a progress bar are shown. The screens shown while the game is looked for or copied into flash have a new look.
 

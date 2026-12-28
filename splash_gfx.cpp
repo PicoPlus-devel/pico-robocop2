@@ -19,6 +19,7 @@ void splashPage(MenuGfx::Splash &page)
         {nullptr, "@adafruit"},
     };
     page.picture = &splashPicture;
+    page.clip = &splashPictureClip;
     page.title = "RoboCop 2";
     page.subtitle = "RoboCop 2 arcade emulator";
     page.credits = credits;

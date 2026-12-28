@@ -66,7 +66,7 @@ static const r2_romfile_t files_robocop2[] = {
     {"go-06-1.j3", 0x41abec87, 0x20000, R2_R_MAIN_ODD, 0x20000, 0x00000, V3},
 }; /* 35 files */
 
-#define DIP_HELP(text) text ". Saving restarts game"
+#define DIP_HELP(text) text ". Restarts the game"
 #define DIP(label, text, port, mask, names, values) {label, DIP_HELP(text), port, mask, N(values), names, values}
 
 /* DATAEAST_COINAGE */

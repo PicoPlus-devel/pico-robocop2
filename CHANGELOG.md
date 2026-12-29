@@ -23,6 +23,7 @@ An emulator of the arcade game RoboCop 2 (Data East, 1991), for RP2350 boards wi
 - **Splash screen.** A new splash screen, with a game playing on the arcade cabinet, a short 8-bit tune and a small firework. *Startup tune* in the settings menu turns it off.
 - **Button clicks.** With *Button clicks* in the settings menu, a short click is heard when a button is pressed in the settings. It is off by default.
 - **Loading.** While the game is read from the SD card, its title and a progress bar are shown. The screens shown while the game is looked for or copied into flash have a new look.
+- **SD card.** When the board was reset while it read the SD card, the card was sometimes not found until the next reset.
 
 See [Graphical menu](https://github.com/PicoPlus-devel/pico-robocop2#graphical-menu).
 

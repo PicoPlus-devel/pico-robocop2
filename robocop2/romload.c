@@ -260,7 +260,11 @@ static r2_files_t load_zip(const job_t *j, const r2_io_t *io, const char *path, 
         }
         uint8_t *dst = j->dest(j->arg, idx);
         if (dst && zip_extract(io, fh, lfh_ofs, method, comp_size, dst, size, crc))
+        {
             found |= BIT(idx);
+            if (io->loaded)
+                io->loaded(io->ctx, size);
+        }
     }
 
     io->close(io->ctx, fh);
@@ -319,7 +323,11 @@ static r2_files_t load_loose(const job_t *j, const r2_io_t *io, const char *path
             /* read again, now that its place is known */
             uint8_t *dst = j->dest(j->arg, idx);
             if (dst && io->read_at(io->ctx, fh, 0, dst, size) == (int)size && crc32_of(dst, size) == crc)
+            {
                 found |= BIT(idx);
+                if (io->loaded)
+                    io->loaded(io->ctx, size);
+            }
         }
     }
     tmp_free(io, buf);
@@ -338,7 +346,11 @@ static r2_files_t load_named(const job_t *j, const r2_io_t *io, const char *path
     const uint32_t size = j->s->files[idx].size;
     uint8_t *dst = j->dest(j->arg, idx);
     if (dst && io->read_at(io->ctx, fh, 0, dst, size) == (int)size && crc32_of(dst, size) == j->s->files[idx].crc)
+    {
         found |= BIT(idx);
+        if (io->loaded)
+            io->loaded(io->ctx, size);
+    }
     io->close(io->ctx, fh);
     return found;
 }

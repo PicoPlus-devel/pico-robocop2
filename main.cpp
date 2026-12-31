@@ -9,7 +9,8 @@
  * settings menu.
  *
  * Like the other arcade games of this family there is no ROM browser:
- *   - menu() is never called; only the settings menu (SELECT + START) is used.
+ *   - menu() is never called; only the settings menu is used (SELECT + START, or SELECT alone
+ *     outside the game).
  *   - the game is read from /roms/arcade/ROBOCOP2: MAME's zip, merged, or a
  *     split clone zip, as a zip or unzipped.
  *   - the machine's data (7.4 MB) is built in PSRAM at every start; a board
@@ -44,6 +45,7 @@
 // that fits the application hands back to the loader at once.
 FRENS_ATTRACT_DIRS("/roms/arcade/ROBOCOP2");
 #include "FrensFonts.h"
+#include "arcade_ui.h"
 #include "flashstore.h"
 #include "gamepad.h"
 #include "menu.h"
@@ -90,11 +92,7 @@ static uint16_t __attribute__((aligned(4))) bandBuf[DRAW_BAND * R2_W];
 #define SAMPLES_PER_FRAME (SAMPLERATE / 60) // 735
 
 #define ROMROOT "/roms/arcade"
-#define SAVEDIR GAMESAVEDIR "/ROBOCOP2" // the game chosen last and the DIP switches
-#define LASTSET_FILE SAVEDIR "/LASTSET.TXT"
-
-// The menu of sets starts the one selected after this long without input.
-#define CHOOSER_TIMEOUT_FRAMES (10 * 60)
+#define SAVEDIR GAMESAVEDIR "/ROBOCOP2" // the DIP switches
 
 // 1: print the time spent per part of a frame over the serial console every
 // 5 seconds. For measuring a board.
@@ -135,7 +133,6 @@ extern "C" void video_output_set_background_task(void (*task)(void));
 enum class State
 {
     NoSets,  // no SD card, no complete ROM set, or no PSRAM: what is missing
-    Chooser, // both sets are there: which one
     Game,    // a set is running
     Failed,  // a set could not be started: the reason, until a button
 };
@@ -149,7 +146,6 @@ static int available[R2_SET_COUNT]; // per set: the variant that can be played, 
 static bool tooLarge[R2_SET_COUNT];
 static uint32_t tooLargeKB[R2_SET_COUNT];
 static uint32_t flashRoomKB; // the flash store's room
-static int navailable = 0;
 static r2_files_t probed[R2_SET_COUNT];
 static int running = -1;
 static bool showSettings = false;
@@ -165,55 +161,53 @@ static r2_pads_t pads;
 // Restore state and Reset, which the in-game menu shows unless they are -1.
 // C++ designated initializers may not skip members, so every entry up to the
 // last one used is listed.
-//
-// Two tables: with both sets on the card "Quit game" returns to the set menu;
-// with one there is nothing to quit to.
 // ---------------------------------------------------------------------------
-#define R2_VISIBILITY(canQuit)                                                            \
-    {                                                                                     \
-        [MOPT_EXIT_GAME] = (canQuit) ? 1 : -1, /* back to the set menu */                 \
-        [MOPT_RESET_GAME] = 1,                                                            \
-        [MOPT_REBOOT_TO_LOADER] = BOOTLOADER_BUILD, /* the bootloader's picker */         \
-        [MOPT_SAVE_RESTORE_STATE] = -1,             /* no save states */                  \
-        [MOPT_SCREENMODE] = 1,                                                            \
-        [MOPT_SCANLINES] = 0, /* covered by the screen modes */                           \
-        [MOPT_SCANLINE_TYPE] = 1,                                                         \
-        [MOPT_FPS_OVERLAY] = 1,                                                           \
-        [MOPT_AUDIO_ENABLE] = 1,                                                          \
-        [MOPT_FRAMESKIP] = 0,                                                             \
-        [MOPT_DISPLAY_MODE] = ENABLEDVI,                                                  \
-        [MOPT_EXTERNAL_AUDIO] = EXT_AUDIO_IS_ENABLED,                                     \
-        [MOPT_FONT_COLOR] = 0,                                                            \
-        [MOPT_FONT_BACK_COLOR] = 0,                                                       \
-        [MOPT_FRUITJAM_VUMETER] = ENABLE_VU_METER,                                        \
-        [MOPT_VOLUME_CONTROL] = FRENS_VOLUME_CONTROL,                                     \
-        [MOPT_DMG_PALETTE] = 0,            /* Game Boy */                                 \
-        [MOPT_BORDER_MODE] = 0,            /* Game Boy */                                 \
-        [MOPT_RAPID_FIRE_ON_A] = 0,                                                       \
-        [MOPT_RAPID_FIRE_ON_B] = 1,        /* NES B: shoot left */                        \
-        [MOPT_AUTO_INSERT_FDS_DISK_A] = 0, /* Famicom Disk System */                      \
-        [MOPT_AUTO_SWAP_FDS_DISK] = 0,     /* Famicom Disk System */                      \
-        [MOPT_FDS_DISK_SWAP] = 0,          /* Famicom Disk System */                      \
-        [MOPT_OVERCLOCK] = 0,              /* the clock is fixed (see above) */           \
-        [MOPT_FM_AUDIO] = 0,               /* Master System YM2413 */                     \
-        [MOPT_ENTER_BOOTSEL_MODE] = 1,                                                    \
-        [MOPT_CONTROLLER_TEST] = 1,                                                       \
-        [MOPT_RECENT_GAMES] = 0,  /* ROM browser only */                                  \
-        [MOPT_USB_DRIVE_MODE] = 0, /* shown regardless: FRENS_FORCE_USB_MSC_IN_SETTINGS */ \
-        [MOPT_CASSETTE] = 0,      /* TI-99/4A */                                          \
-        [MOPT_DISK] = 0,          /* TI-99/4A */                                          \
-        [MOPT_SERIAL_KEYBOARD] = 0, /* TI-99/4A */                                        \
-        [MOPT_SPRITE_LIMIT] = 0,  /* NES */                                               \
-        [MOPT_MENU_OVERSCAN] = 0, /* shown regardless: listed below the menu colors */    \
-        [MOPT_GENESIS_PAD] = 0,   /* Genesis */                                           \
-        [MOPT_NES_PALETTE] = 0,   /* NES */                                               \
-        [MOPT_BUTTON_LAYOUT] = 1, /* NES or SNES: pads with four face buttons */          \
-        [MOPT_TATE_MODE] = 0,     /* the games are horizontal */                          \
-        [MOPT_DISABLE_PSRAM] = 2, /* in-game: the only menu there is */                            \
-    }
-
-int8_t g_settings_visibility_tm_quit[MOPT_COUNT] = R2_VISIBILITY(1);
-int8_t g_settings_visibility_tm[MOPT_COUNT] = R2_VISIBILITY(0);
+int8_t g_settings_visibility_tm[MOPT_COUNT] = {
+    [MOPT_EXIT_GAME] = -1, /* one game: nothing to quit to */
+    [MOPT_RESET_GAME] = 1, /* only while the game runs, see processPerFrame() */
+    [MOPT_REBOOT_TO_LOADER] = BOOTLOADER_BUILD, /* the bootloader's picker */
+    [MOPT_SAVE_RESTORE_STATE] = -1,             /* no save states */
+    [MOPT_SCREENMODE] = 1,
+    [MOPT_SCANLINES] = 0, /* covered by the screen modes */
+    [MOPT_SCANLINE_TYPE] = 1,
+    [MOPT_FPS_OVERLAY] = 1,
+    [MOPT_AUDIO_ENABLE] = 1,
+    [MOPT_FRAMESKIP] = 0,
+    [MOPT_DISPLAY_MODE] = ENABLEDVI,
+    [MOPT_EXTERNAL_AUDIO] = EXT_AUDIO_IS_ENABLED,
+    [MOPT_FONT_COLOR] = 1,
+    [MOPT_FONT_BACK_COLOR] = 1,
+    [MOPT_FRUITJAM_VUMETER] = ENABLE_VU_METER,
+    [MOPT_VOLUME_CONTROL] = FRENS_VOLUME_CONTROL,
+    [MOPT_DMG_PALETTE] = 0,            /* Game Boy */
+    [MOPT_BORDER_MODE] = 0,            /* Game Boy */
+    [MOPT_RAPID_FIRE_ON_A] = 0,
+    [MOPT_RAPID_FIRE_ON_B] = 1,        /* NES B: shoot left */
+    [MOPT_AUTO_INSERT_FDS_DISK_A] = 0, /* Famicom Disk System */
+    [MOPT_AUTO_SWAP_FDS_DISK] = 0,     /* Famicom Disk System */
+    [MOPT_FDS_DISK_SWAP] = 0,          /* Famicom Disk System */
+    [MOPT_OVERCLOCK] = 0,              /* the clock is fixed (see above) */
+    [MOPT_FM_AUDIO] = 0,               /* Master System YM2413 */
+    [MOPT_ENTER_BOOTSEL_MODE] = 1,
+    [MOPT_CONTROLLER_TEST] = 1,
+    [MOPT_RECENT_GAMES] = 0,  /* ROM browser only */
+    [MOPT_USB_DRIVE_MODE] = 0, /* shown regardless: FRENS_FORCE_USB_MSC_IN_SETTINGS */
+    [MOPT_CASSETTE] = 0,      /* TI-99/4A */
+    [MOPT_DISK] = 0,          /* TI-99/4A */
+    [MOPT_SERIAL_KEYBOARD] = 0, /* TI-99/4A */
+    [MOPT_SPRITE_LIMIT] = 0,  /* NES */
+    [MOPT_MENU_OVERSCAN] = 0, /* shown regardless: listed below the menu colors */
+    [MOPT_GENESIS_PAD] = 0,   /* Genesis */
+    [MOPT_NES_PALETTE] = 0,   /* NES */
+    [MOPT_BUTTON_LAYOUT] = 1, /* NES or SNES: pads with four face buttons */
+    [MOPT_TATE_MODE] = 0,     /* the games are horizontal */
+    [MOPT_DISABLE_PSRAM] = 2, /* in-game: the only menu there is */
+    [MOPT_DATE_TIME] = 0,     /* ROM browser only */
+    [MOPT_TEAR_FREE] = 0,
+    [MOPT_REBOOT] = 0,        /* shown regardless */
+    [MOPT_BOX_ART] = 0,       /* ROM browser only */
+    [MOPT_MENU_TUNE] = 1,     /* no ROM browser that offers it */
+};
 
 // The 8:7 modes stretch NES pixels; the board's are square-ish, so only the
 // 1:1 modes are offered.
@@ -238,22 +232,11 @@ static inline uint16_t rgb(uint8_t r, uint8_t g, uint8_t b)
 }
 
 // ---------------------------------------------------------------------------
-// Text on the framebuffer, for the set menu, the error screens and the FPS
-// overlay. pico_shared's putText() only works inside its own menus, but the
-// 8x8 font is exported.
+// Text on the framebuffer, for the FPS overlay; the pages are pico_shared's
+// (arcade_ui.h), in the graphical menu's look.
 // ---------------------------------------------------------------------------
-static void screenClear(uint16_t bg)
-{
-    for (int y = 0; y < SCREENHEIGHT; y++)
-    {
-        uint16_t *dst = fbLine(y);
-        for (int x = 0; x < SCREENWIDTH; x++)
-            dst[x] = bg;
-    }
-}
-
 // col/row in 8x8 cells of the canvas (40x30); col < 0 centres the text.
-static void screenText(int col, int row, const char *s, uint16_t fg, uint16_t bg)
+static void overlayText(int col, int row, const char *s, uint16_t fg, uint16_t bg)
 {
     const int cols = SCREENWIDTH / FONT_CHAR_WIDTH;
     const int len = (int)strlen(s);
@@ -275,10 +258,7 @@ static void screenText(int col, int row, const char *s, uint16_t fg, uint16_t bg
     }
 }
 
-#define SCR_BG rgb(0, 0, 0)
-#define SCR_FG rgb(200, 200, 200)
-#define SCR_HI rgb(255, 64, 64)
-#define SCR_FILE rgb(255, 255, 255)
+#define PROGRAM "picoRoboCop2"
 
 static void setDir(int set, char *buf, size_t n)
 {
@@ -286,47 +266,44 @@ static void setDir(int set, char *buf, size_t n)
 }
 
 // No SD card, or no complete ROM set: the folders, and what is missing.
+static const char NO_SETS_MORE[] = ", with USB drive mode";
 static void drawNoSetsScreen()
 {
     char buf[48];
-    int row = 1;
+    int row = 3;
 
-    screenClear(SCR_BG);
-    screenText(-1, row++, "picoRoboCop2", SCR_HI, SCR_BG);
-    row++;
+    ArcadeUi::page(PROGRAM);
+    ArcadeUi::settingsLine(NO_SETS_MORE);
     bool anyTooLarge = false;
     for (int s = 0; s < R2_SET_COUNT; s++)
         anyTooLarge |= tooLarge[s];
     if (!sdOk)
     {
-        screenText(1, row++, "No SD card found.", SCR_HI, SCR_BG);
+        ArcadeUi::text(1, row++, "No SD card found.", MenuGfx::WARN);
     }
     else if (anyTooLarge)
     {
         // without PSRAM: the set on the card is complete, but too large
-        screenText(1, row++, "The game on the card needs more", SCR_HI, SCR_BG);
+        ArcadeUi::text(1, row++, "The game on the card needs more", MenuGfx::WARN);
         snprintf(buf, sizeof(buf), "flash than this board has (%lu KB):", (unsigned long)flashRoomKB);
-        screenText(1, row++, buf, SCR_HI, SCR_BG);
+        ArcadeUi::text(1, row++, buf, MenuGfx::WARN);
         row++;
         for (int s = 0; s < R2_SET_COUNT; s++)
             if (tooLarge[s])
             {
                 snprintf(buf, sizeof(buf), "%s: %lu KB", r2_sets[s].title, (unsigned long)tooLargeKB[s]);
-                screenText(3, row++, buf, SCR_FILE, SCR_BG);
+                ArcadeUi::text(3, row++, buf, MenuGfx::FOLDER);
             }
     }
     else
     {
-        screenText(1, row++, "No complete ROM set found.", SCR_HI, SCR_BG);
+        ArcadeUi::text(1, row++, "No complete ROM set found.", MenuGfx::WARN);
         row++;
-        screenText(1, row++, "Copy MAME's zips, as they are or", SCR_FG, SCR_BG);
-        screenText(1, row++, "unzipped, each to its folder:", SCR_FG, SCR_BG);
-        for (int s = 0; s < R2_SET_COUNT; s++)
-        {
-            snprintf(buf, sizeof(buf), "%s.zip -> %s", r2_sets[s].mameset, r2_sets[s].folder);
-            screenText(3, row++, buf, SCR_FILE, SCR_BG);
-        }
-        screenText(1, row++, "in " ROMROOT, SCR_FG, SCR_BG);
+        snprintf(buf, sizeof(buf), "Copy MAME's %s.zip to", r2_sets[0].mameset);
+        ArcadeUi::text(1, row++, buf, MenuGfx::TEXT);
+        snprintf(buf, sizeof(buf), ROMROOT "/%s", r2_sets[0].folder);
+        ArcadeUi::text(3, row++, buf, MenuGfx::FOLDER);
+        ArcadeUi::text(1, row++, "as a zip or unzipped.", MenuGfx::TEXT);
         for (int s = 0; s < R2_SET_COUNT && row < 24; s++)
         {
             if (!probed[s])
@@ -337,7 +314,7 @@ static void drawNoSetsScreen()
             const r2_files_t missing = r2_variant_files((r2_set_id_t)s, v) & ~probed[s];
             row++;
             snprintf(buf, sizeof(buf), "%s lacks:", si->folder);
-            screenText(1, row++, buf, SCR_FG, SCR_BG);
+            ArcadeUi::text(1, row++, buf, MenuGfx::TEXT);
             int shown = 0, n = 0;
             for (int i = 0; i < si->nfiles; i++)
             {
@@ -347,103 +324,23 @@ static void drawNoSetsScreen()
                 if (shown < 6 && row < 25)
                 {
                     snprintf(buf, sizeof(buf), "  %s", si->files[i].name);
-                    screenText(1, row++, buf, SCR_FILE, SCR_BG);
+                    ArcadeUi::text(1, row++, buf, MenuGfx::FOLDER);
                     shown++;
                 }
             }
             if (n > shown && row < 25)
             {
                 snprintf(buf, sizeof(buf), "  ...and %d more", n - shown);
-                screenText(1, row++, buf, SCR_FG, SCR_BG);
+                ArcadeUi::text(1, row++, buf, MenuGfx::TEXT);
             }
         }
     }
-    screenText(1, 26, "SELECT+START opens settings, which", SCR_HI, SCR_BG);
-    screenText(1, 27, "can enter USB drive mode.", SCR_HI, SCR_BG);
 }
 
 // A set whose files looked complete could not be started.
 static void drawFailedScreen(int set, const char *why)
 {
-    printf("%s could not be started: %s\n", r2_sets[set].title, why);
-    char buf[48];
-    screenClear(SCR_BG);
-    snprintf(buf, sizeof(buf), "%s", r2_sets[set].folder);
-    screenText(1, 2, buf, SCR_HI, SCR_BG);
-    screenText(1, 4, "could not be started:", SCR_FG, SCR_BG);
-    screenText(1, 6, why, SCR_FILE, SCR_BG);
-    screenText(1, 27, "Press START to continue.", SCR_HI, SCR_BG);
-}
-
-// ---------------------------------------------------------------------------
-// The set menu, when both sets are on the card (from pico-salamander).
-// ---------------------------------------------------------------------------
-static int chooserSel = 0;
-static int chooserIdle = 0;
-static bool chooserDrawn = false;
-static uint32_t chooserPrev = ~0u; // last frame's buttons: held ones do not count
-
-static int readLastSet()
-{
-    FIL *fil = (FIL *)Frens::f_malloc(sizeof(FIL));
-    int set = 0;
-    char c = '0';
-    UINT br = 0;
-    if (fil && f_open(fil, LASTSET_FILE, FA_READ) == FR_OK)
-    {
-        if (f_read(fil, &c, 1, &br) == FR_OK && br == 1 && c >= '0' && c < '0' + R2_SET_COUNT)
-            set = c - '0';
-        f_close(fil);
-    }
-    Frens::f_free(fil);
-    return set;
-}
-
-static void writeLastSet(int set)
-{
-    if (!sdOk || readLastSet() == set)
-        return;
-#if FRENS_ATTRACT_APP
-    if (Frens::attractActive())
-        return; // attract mode's pick, not the player's
-#endif
-    f_mkdir(GAMESAVEDIR);
-    f_mkdir(SAVEDIR);
-    FIL *fil = (FIL *)Frens::f_malloc(sizeof(FIL));
-    const char c = (char)('0' + set);
-    UINT bw = 0;
-    if (fil && f_open(fil, LASTSET_FILE, FA_WRITE | FA_CREATE_ALWAYS) == FR_OK)
-    {
-        f_write(fil, &c, 1, &bw);
-        f_close(fil);
-    }
-    Frens::f_free(fil);
-}
-
-static void drawChooser()
-{
-    char buf[48];
-    if (!chooserDrawn)
-    {
-        screenClear(SCR_BG);
-        screenText(-1, 4, "picoRoboCop2", SCR_HI, SCR_BG);
-        screenText(-1, 22, "UP/DOWN chooses, A or START plays", SCR_FG, SCR_BG);
-        chooserDrawn = true;
-    }
-    int row = 8;
-    for (int s = 0; s < R2_SET_COUNT; s++)
-    {
-        if (available[s] < 0)
-            continue;
-        const bool sel = (s == chooserSel);
-        snprintf(buf, sizeof(buf), "%c %s (%s)", sel ? '>' : ' ', r2_sets[s].title,
-                 r2_sets[s].variant_name[available[s]]);
-        screenText(2, row, buf, sel ? SCR_FILE : SCR_FG, SCR_BG);
-        row += 2;
-    }
-    const int left = (CHOOSER_TIMEOUT_FRAMES - chooserIdle + 59) / 60;
-    snprintf(buf, sizeof(buf), "Starts in %2d s", left);
-    screenText(-1, 24, buf, SCR_FG, SCR_BG);
+    ArcadeUi::failed(PROGRAM, r2_sets[set].title, why);
 }
 
 // ---------------------------------------------------------------------------
@@ -514,6 +411,34 @@ static void ffFree(void *ctx, void *p)
 }
 
 static const r2_io_t romIo = {nullptr, ffListDir, ffOpen, ffSize, ffReadAt, ffClose, ffAlloc, ffFree};
+
+// The screen while a set loads from the SD card: its title, its version and a
+// bar. It returns the romIo of that load, which fills the bar file by file.
+struct Loading
+{
+    uint32_t done, total;
+};
+
+static void ffLoaded(void *ctx, uint32_t size)
+{
+    Loading *l = (Loading *)ctx;
+    l->done += size;
+    ArcadeUi::loadingBar(l->done, l->total);
+}
+
+static r2_io_t drawLoadingScreen(int set, int v, Loading &l)
+{
+    const r2_files_t files = r2_variant_files((r2_set_id_t)set, v);
+    l = {0, 0};
+    for (int i = 0; i < r2_sets[set].nfiles; i++)
+        if (files & ((r2_files_t)1 << i))
+            l.total += r2_sets[set].files[i].size;
+    ArcadeUi::loading(r2_sets[set].title, r2_sets[set].variant_name[v]);
+    r2_io_t io = romIo;
+    io.ctx = &l;
+    io.loaded = ffLoaded;
+    return io;
+}
 
 // ---------------------------------------------------------------------------
 // Memory: the arena (SRAM) and PSRAM
@@ -663,28 +588,23 @@ static bool setFolderThere(int set)
 
 // The probe on the screen: a row per set, filled in as its files are looked
 // for (reading the card can take seconds on some boards).
-#define SCR_OK rgb(96, 255, 96)
-#define SCR_DIM rgb(120, 120, 120)
 #define PROBE_ROW 6 // the first set's row
 
 static void drawProbeScreen()
 {
-    screenClear(SCR_BG);
-    screenText(-1, 1, "picoRoboCop2", SCR_HI, SCR_BG);
-    screenText(1, 3, "Looking for the games in " ROMROOT, SCR_FG, SCR_BG);
+    ArcadeUi::page(PROGRAM);
+    ArcadeUi::text(1, 3, "Looking for the game in " ROMROOT, MenuGfx::TEXT);
     if (!FlashStore::usePsram())
     {
         char buf[48];
-        snprintf(buf, sizeof(buf), "No PSRAM: they run from flash (%lu KB)", (unsigned long)flashRoomKB);
-        screenText(1, 4, buf, SCR_FG, SCR_BG);
+        snprintf(buf, sizeof(buf), "No PSRAM: it runs from flash (%lu KB)", (unsigned long)flashRoomKB);
+        ArcadeUi::text(1, 4, buf, MenuGfx::TEXT);
     }
 }
 
-static void drawProbeRow(int set, const char *status, uint16_t fg)
+static void drawProbeRow(int set, const char *status, MenuGfx::Ink ink)
 {
-    char buf[48];
-    snprintf(buf, sizeof(buf), "%-26.26s %-12.12s", r2_sets[set].title, status);
-    screenText(1, PROBE_ROW + set, buf, fg, SCR_BG);
+    ArcadeUi::text(1, PROBE_ROW + set, r2_sets[set].title, ink, status);
 }
 
 // The sets that can be played. Without PSRAM, the card is read only where it
@@ -694,7 +614,6 @@ static void drawProbeRow(int set, const char *status, uint16_t fg)
 static void probeSets()
 {
     char dir[48];
-    navailable = 0;
     flashRoomKB = FlashStore::room() / 1024;
     drawProbeScreen();
     bool anyTooLarge = false;
@@ -703,7 +622,7 @@ static void probeSets()
         available[s] = -1;
         probed[s] = 0;
         tooLarge[s] = false;
-        drawProbeRow(s, "looking...", SCR_FG);
+        drawProbeRow(s, "looking...", MenuGfx::SOFT);
         const int stored = FlashStore::usePsram() ? -1 : storeVariant(s);
         if (stored >= 0)
             available[s] = stored;
@@ -724,29 +643,30 @@ static void probeSets()
         if (available[s] >= 0)
         {
             tooLarge[s] = false;
-            navailable++;
             printf("%-17s %s (%s)%s\n", r2_sets[s].title, r2_sets[s].variant_set[available[s]],
                    r2_sets[s].variant_name[available[s]], available[s] == stored ? ", in flash" : "");
-            drawProbeRow(s, available[s] == stored ? "in flash" : "found", SCR_OK);
+            // the only game: it is started right after this
+            drawProbeRow(s, available[s] == stored ? "in flash" : FlashStore::usePsram() ? "loading..." : "found",
+                         MenuGfx::TEXT);
         }
         else if (tooLarge[s])
         {
             printf("%-17s not offered: needs %lu KB of flash, this board has %lu KB\n", r2_sets[s].title,
                    (unsigned long)tooLargeKB[s], (unsigned long)flashRoomKB);
-            drawProbeRow(s, "too large", SCR_HI);
+            drawProbeRow(s, "too large", MenuGfx::WARN);
             anyTooLarge = true;
         }
         else
         {
             printf("%-17s not found (%d files of it)\n", r2_sets[s].title, __builtin_popcountll(probed[s]));
-            drawProbeRow(s, "not found", SCR_DIM);
+            drawProbeRow(s, "not found", MenuGfx::SOFT);
         }
     }
     if (anyTooLarge)
     {
         char buf[48];
         snprintf(buf, sizeof(buf), "too large: more than the %lu KB of flash", (unsigned long)flashRoomKB);
-        screenText(1, PROBE_ROW + R2_SET_COUNT + 1, buf, SCR_HI, SCR_BG);
+        ArcadeUi::text(1, PROBE_ROW + R2_SET_COUNT + 1, buf, MenuGfx::WARN);
     }
 }
 
@@ -754,7 +674,7 @@ static void probeSets()
 // The DIP switches: rows of the settings menu while a set runs
 // (menuSetEmulatorOptions in menu.h), kept in a file per set,
 // GAMESAVEDIR/ROBOCOP2/<folder>.DIP, with a line per variant,
-// "robocop2=bf 7f ff": DSW1, DSW2 and DSW3, in hex. Saving a change restarts the game,
+// "robocop2=bf 7f ff": DSW1, DSW2 and DSW3, in hex. A change restarts the game,
 // which then sees the switches from its start.
 // ---------------------------------------------------------------------------
 static void dipPath(char *buf, size_t n, int set)
@@ -947,7 +867,9 @@ static void startSet(int set)
     freePsramParts();
     if (FlashStore::usePsram())
     {
-        const r2_files_t got = r2_load((r2_set_id_t)set, v, &romIo, dir, psramAlloc, psramFree, parts, sizes);
+        Loading progress;
+        const r2_io_t io = drawLoadingScreen(set, v, progress);
+        const r2_files_t got = r2_load((r2_set_id_t)set, v, &io, dir, psramAlloc, psramFree, parts, sizes);
         if (got != r2_variant_files((r2_set_id_t)set, v))
         {
             drawFailedScreen(set, "Its files could not be read.");
@@ -1000,7 +922,6 @@ static void startSet(int set)
     r2_sound_reset();
     r2_render_begin();
     running = set;
-    writeLastSet(set);
     printf("Started %s (%s) from %s in %lu ms; %lu bytes kept in SRAM\n", r2_sets[set].title,
            r2_sets[set].variant_set[v], FlashStore::usePsram() ? "PSRAM" : "flash",
            (unsigned long)((Frens::time_us() - t0) / 1000), (unsigned long)r2_fast_bytes());
@@ -1008,55 +929,17 @@ static void startSet(int set)
     state = State::Game;
 }
 
-static void enterChooser()
-{
-    running = -1;
-    menuSetEmulatorOptions(nullptr, 0); // the DIP switches are those of a running set
-    chooserIdle = 0;
-    chooserDrawn = false;
-    chooserPrev = ~0u;
-    chooserSel = readLastSet();
-    if (available[chooserSel] < 0)
-        for (int s = 0; s < R2_SET_COUNT; s++)
-            if (available[s] >= 0)
-                chooserSel = s;
-    r2_pads_reset(&pads);
-    state = State::Chooser;
-}
-
-// Where the board goes after booting, when a game is quit, or after a
-// failure.
+// Where the board goes after booting, or after a failure.
 static void enterSets()
 {
-    if (navailable == 0)
-    {
-        state = State::NoSets;
-        drawNoSetsScreen();
-    }
-    else if (navailable == 1)
-    {
-        for (int s = 0; s < R2_SET_COUNT; s++)
-            if (available[s] >= 0)
-                startSet(s);
-    }
-    else
-    {
-#if FRENS_ATTRACT_APP
-        // pico-bootLoader attract mode: a random set at once, no chooser
-        if (Frens::attractActive())
+    for (int s = 0; s < R2_SET_COUNT; s++)
+        if (available[s] >= 0)
         {
-            int pick = (int)(get_rand_32() % (uint32_t)navailable);
-            for (int s = 0; s < R2_SET_COUNT; s++)
-                if (available[s] >= 0 && pick-- == 0)
-                {
-                    printf("Attract mode: set %d\n", s);
-                    startSet(s);
-                    return;
-                }
+            startSet(s);
+            return;
         }
-#endif
-        enterChooser();
-    }
+    state = State::NoSets;
+    drawNoSetsScreen();
 }
 
 // ---------------------------------------------------------------------------
@@ -1723,11 +1606,11 @@ static void paintBorders()
 static void drawFps()
 {
     char s[3] = {(char)('0' + (fps / 10) % 10), (char)('0' + fps % 10), 0};
-    screenText(0, 0, s, rgb(255, 255, 255), rgb(0, 0, 0));
+    overlayText(0, 0, s, rgb(255, 255, 255), rgb(0, 0, 0));
 #if FRENS_HDMI // the LCD (FRENS_LCD) has no resyncs
     const int n = get_video_output_resync_count();
     char r[3] = {'R', (char)(n < 10 ? '0' + n : '+'), 0};
-    screenText(0, 1, r, rgb(255, 255, 255), rgb(0, 0, 0));
+    overlayText(0, 1, r, rgb(255, 255, 255), rgb(0, 0, 0));
 #endif
 }
 
@@ -2119,7 +2002,9 @@ static void processPerFrame()
     const uint32_t in = r2_pads_map(&pads, p1, p2, g1, g2, settings.flags.rapidFireOnB, &settingsCombo, &fpsToggle);
     if (fpsToggle)
         settings.flags.displayFrameRate = !settings.flags.displayFrameRate;
-    if (settingsCombo)
+    // Without a running game SELECT pressed and let go alone, a coin in a
+    // game, opens the settings menu too: as in the other emulators' lists
+    if (settingsCombo || (state != State::Game && (in & (R2_IN_COIN1 | R2_IN_COIN2))))
         showSettings = true;
 
     if (showSettings)
@@ -2127,8 +2012,7 @@ static void processPerFrame()
         showSettings = false;
         waitSound(); // core1 idle: Reset Game resets the sound board from here
         audioPending = false;
-        g_settings_visibility =
-            (state == State::Game && navailable > 1) ? g_settings_visibility_tm_quit : g_settings_visibility_tm;
+        g_settings_visibility_tm[MOPT_RESET_GAME] = state == State::Game ? 1 : -1;
         int rval = showSettingsMenu(true);
 
         // menu.cpp saves only down the SAVE path; `settings` only ever holds
@@ -2152,18 +2036,12 @@ static void processPerFrame()
             dipsChanged = false;
             if (newDips)
                 r2_set_dips(dipPorts);
-            if (rval == 3 && navailable > 1) // Quit game: back to the set menu
-                enterChooser();
-            else if (rval == 5 || newDips) // Reset Game, or the DIP switches changed
+            if (rval == 5 || newDips) // Reset Game, or the DIP switches changed
             {
                 r2_reset();
                 r2_sound_reset();
                 r2_render_begin();
             }
-        }
-        else if (state == State::Chooser)
-        {
-            chooserDrawn = false;
         }
         else if (state == State::Failed)
         {
@@ -2242,37 +2120,6 @@ static void processPerFrame()
 #endif
         break;
     }
-    case State::Chooser:
-    {
-        // silence: pushed as audioBuf, core1 making nothing
-        memset(audioBuf, 0, sizeof(audioBuf));
-        if (!soundOnCore1)
-            audioPending = true;
-        const uint32_t pushed = p1 & ~chooserPrev;
-        chooserPrev = p1;
-        if (p1)
-            chooserIdle = 0;
-        if (pushed & (R2_PAD_UP | R2_PAD_DOWN))
-        {
-            const int dir = (pushed & R2_PAD_UP) ? -1 : 1;
-            int s = chooserSel;
-            for (int k = 0; k < R2_SET_COUNT; k++)
-            {
-                s = (s + dir + R2_SET_COUNT) % R2_SET_COUNT;
-                if (available[s] >= 0)
-                    break;
-            }
-            chooserSel = s;
-        }
-        drawChooser();
-        if ((pushed & (R2_PAD_A | R2_PAD_START)) || ++chooserIdle >= CHOOSER_TIMEOUT_FRAMES)
-        {
-            startSet(chooserSel);
-            bordersValid = false;
-            paceFrame(true);
-        }
-        break;
-    }
     case State::Failed:
 #if FRENS_ATTRACT_APP
         // Attract mode: the reason on screen for a few seconds, then the
@@ -2288,12 +2135,15 @@ static void processPerFrame()
             enterSets();
             bordersValid = false;
         }
+        else
+            ArcadeUi::settingsLine();
         break;
     case State::NoSets:
 #if FRENS_ATTRACT_APP
         if (Frens::attractActive())
             Frens::attractNext(); // nothing to show
 #endif
+        ArcadeUi::settingsLine(NO_SETS_MORE);
         break;
     }
 
@@ -2365,6 +2215,7 @@ int main()
                                ? (FlashStore::usePsram() ? "yes" : "yes, not used (FRENS_FLASH_STORE_TEST)")
                                : "no: the game runs from flash");
     FlashStore::open();
+    ArcadeUi::splash();
     probeSets();
     startedAfterCopy = FlashStore::takeRestartStart();
     if (startedAfterCopy >= R2_SET_COUNT)
